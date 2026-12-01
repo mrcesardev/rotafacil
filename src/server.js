@@ -273,8 +273,8 @@ function createApp({ db }) {
    * Cria a entrega. Cliente com telefone já conhecido é reaproveitado e, se a
    * entrega veio sem local, usa o último local dele.
    */
-  async function createDelivery(q, req, { date, name, phone, driverId, notes, loc, rawInput, source, locationSource }) {
-    const c = await D.findOrCreateCustomer(q, req.org.id, { name, phone });
+  async function createDelivery(q, req, { date, name, phone, customerId = null, driverId, notes, loc, rawInput, source, locationSource }) {
+    const c = await D.findOrCreateCustomer(q, req.org.id, { name, phone, customerId });
     let place = loc;
     let locSource = locationSource;
     if (!place && !c.is_new) {
@@ -295,9 +295,9 @@ function createApp({ db }) {
     }
     await ev(req, q, {
       type: 'delivery.created', deliveryId: d.id, driverId,
-      data: { source, location: place ? locSource : null, recurring_customer: !c.is_new },
+      data: { source, location: place ? locSource : null, recurring_customer: !c.is_new, matched_by: c.matched_by },
     });
-    return { id: d.id, recurring: !c.is_new && locSource === 'recorrente' };
+    return { id: d.id, recurring: !c.is_new && locSource === 'recorrente', matchedBy: c.matched_by };
   }
 
   app.get('/api/deliveries', requireAuth, wrap(async (req, res) => {
@@ -320,10 +320,14 @@ function createApp({ db }) {
       else loc = r;
     }
     const created = await db.tx((q) => createDelivery(q, req, {
-      date: dateOf(req, b.date), name: clean(b.customer_name, 120), phone: clean(b.phone, 30), driverId: driver?.id ?? null,
+      date: dateOf(req, b.date), name: clean(b.customer_name, 120), phone: clean(b.phone, 30),
+      customerId: Number.isInteger(Number(b.customer_id)) && Number(b.customer_id) > 0 ? Number(b.customer_id) : null,
+      driverId: driver?.id ?? null,
       notes: b.notes, loc, rawInput: b.input, source: 'manual', locationSource: lat != null ? 'manual' : 'colado',
     }));
-    res.status(201).json({ delivery: await D.getDelivery(db, req.org, created.id), recurring: created.recurring, warning });
+    res.status(201).json({
+      delivery: await D.getDelivery(db, req.org, created.id), recurring: created.recurring, matched_by: created.matchedBy, warning,
+    });
   }));
 
   app.post('/api/deliveries/bulk', requireAuth, wrap(async (req, res) => {
@@ -332,12 +336,28 @@ function createApp({ db }) {
     const items = splitBulk(req.body.text).slice(0, 300);
     const results = [];
     for (const it of items) {
+      // linha só com o nome de um cliente conhecido (ex.: "Maria Souza"): usa o local salvo dele
+      if (!it.name && !/\d/.test(it.input)) {
+        const known = await db.many(
+          `SELECT c.id FROM customers c WHERE c.org_id = $1 AND c.anonymized_at IS NULL AND c.name_key = rf_name_key($2)
+           AND EXISTS (SELECT 1 FROM customer_places cp WHERE cp.customer_id = c.id) LIMIT 2`,
+          [req.org.id, it.input],
+        );
+        if (known.length === 1) {
+          const created = await db.tx((q) => createDelivery(q, req, {
+            date, name: null, phone: null, customerId: known[0].id, driverId: driver?.id ?? null,
+            loc: null, rawInput: it.input, source: 'colado', locationSource: 'colado',
+          }));
+          results.push({ id: created.id, name: it.input, ok: true, recurring: true, error: null });
+          continue;
+        }
+      }
       const loc = await resolveLocation(it.input);
       const created = await db.tx((q) => createDelivery(q, req, {
         date, name: clean(it.name, 120), phone: null, driverId: driver?.id ?? null,
         loc: loc.error ? null : loc, rawInput: it.input, source: 'colado', locationSource: 'colado',
       }));
-      results.push({ id: created.id, name: it.name, ok: !loc.error, error: loc.error });
+      results.push({ id: created.id, name: it.name, ok: !loc.error || created.recurring, recurring: created.recurring, error: created.recurring ? null : loc.error });
     }
     res.json({ results });
   }));
@@ -424,19 +444,10 @@ function createApp({ db }) {
   }));
 
   // ---------- Clientes (LGPD) ----------
+  // busca por nome ou telefone; traz o local salvo que será usado na próxima entrega
   app.get('/api/customers', requireAuth, wrap(async (req, res) => {
-    const q = clean(req.query.q, 100);
-    const digits = String(q || '').replace(/\D/g, '');
-    res.json(await db.many(
-      `SELECT c.id, c.name, c.phone, c.created_at,
-              (SELECT count(*) FROM deliveries d WHERE d.customer_id = c.id) AS deliveries,
-              (SELECT max(date) FROM deliveries d WHERE d.customer_id = c.id) AS last_date
-       FROM customers c
-       WHERE c.org_id = $1 AND c.anonymized_at IS NULL
-         AND ($2::text IS NULL OR lower(c.name) LIKE '%' || lower($2) || '%' OR ($3 <> '' AND c.phone_digits LIKE '%' || $3 || '%'))
-       ORDER BY c.created_at DESC LIMIT 30`,
-      [req.org.id, q, digits.length >= 4 ? digits : ''],
-    ));
+    const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 50);
+    res.json(await D.searchCustomers(db, req.org.id, req.query.q, limit));
   }));
 
   app.delete('/api/customers/:id', requireAuth, auth.requireOwner, wrap(async (req, res) => {

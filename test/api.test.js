@@ -217,6 +217,44 @@ test('cliente recorrente: mesmo telefone reaproveita cadastro e último local', 
   assert.strictEqual(Number(found[0].deliveries), 2);
 });
 
+test('cliente recorrente pelo nome: sem acento/maiúsculas, só quando o nome é único', async () => {
+  const post = (body) => call('/api/deliveries', { method: 'POST', body: { date: DATE, ...body } });
+  const first = (await post({ customer_name: 'João  Conceição', lat: -23.51, lng: -46.61 })).data.delivery;
+  // sem telefone, mesmo nome escrito de outro jeito: mesmo cliente, local salvo
+  let r = await post({ customer_name: 'joao conceicao' });
+  assert.strictEqual(r.data.matched_by, 'nome');
+  assert.strictEqual(r.data.recurring, true);
+  assert.strictEqual(r.data.delivery.customer_id, first.customer_id);
+  assert.strictEqual(r.data.delivery.lat, -23.51);
+
+  // busca por parte do nome, sem acento, já traz o local que será usado
+  const found = (await call('/api/customers?q=conceic')).data;
+  assert.strictEqual(found.length, 1);
+  assert.deepStrictEqual([found[0].lat, found[0].lng], [-23.51, -46.61]);
+
+  // dois clientes com o mesmo nome: não adivinha, cria um novo sem local
+  await post({ customer_name: 'Ana Paula', phone: '11911112222', lat: -23.4, lng: -46.4 });
+  await post({ customer_name: 'Ana Paula', phone: '11933334444', lat: -23.6, lng: -46.7 });
+  r = await post({ customer_name: 'ana paula' });
+  assert.strictEqual(r.data.matched_by, null);
+  assert.strictEqual(r.data.delivery.lat, null);
+
+  // o operador escolhe na busca: customer_id define o cliente e o local
+  const second = (await call('/api/customers?q=11933334444')).data[0];
+  assert.strictEqual(second.phone, '11933334444', 'telefone exato vem primeiro');
+  r = await post({ customer_id: second.id, customer_name: 'Ana Paula' });
+  assert.strictEqual(r.data.matched_by, 'id');
+  assert.strictEqual(r.data.delivery.customer_id, second.id);
+  assert.deepStrictEqual([r.data.delivery.lat, r.data.delivery.lng], [-23.6, -46.7]);
+
+  // colar só o nome de um cliente conhecido usa o local salvo
+  const bulk = (await call('/api/deliveries/bulk', { method: 'POST', body: { date: DATE, text: 'Joao Conceicao' } })).data.results;
+  assert.deepStrictEqual(bulk.map((x) => [x.ok, x.recurring]), [[true, true]]);
+  const d = (await deliveries()).find((x) => x.id === bulk[0].id);
+  assert.strictEqual(d.customer_id, first.customer_id);
+  assert.strictEqual(d.location_source, 'recorrente');
+});
+
 test('outra empresa não enxerga nem mexe nos dados', async () => {
   const other = (await call('/api/auth/register', { method: 'POST', body: { org_name: 'Outra', email: 'c@d.com', password: '12345678' }, as: '' })).setCookie.split(';')[0];
   const o = { as: other };
@@ -228,6 +266,17 @@ test('outra empresa não enxerga nem mexe nos dados', async () => {
   assert.strictEqual((await call('/api/deliveries/assign', { method: 'POST', body: { ids: [someId], driver_id: carlos.id }, ...o })).status, 400);
   assert.strictEqual((await call('/api/deliveries/assign', { method: 'POST', body: { ids: [someId], driver_id: null }, ...o })).data.changed, 0);
   assert.strictEqual((await call(`/api/deliveries/${someId}/link`, { method: 'POST', ...o })).status, 404);
+  // customer_id de outra empresa é ignorado: cria um cliente próprio
+  const theirs = (await call('/api/customers?q=conceicao')).data[0];
+  const mine = await call('/api/deliveries', { method: 'POST', body: { date: DATE, customer_id: theirs.id, customer_name: 'X' }, ...o });
+  assert.notStrictEqual(mine.data.delivery.customer_id, theirs.id);
+  assert.strictEqual(mine.data.delivery.lat, null);
+  // e o banco recusa entrega ou local ligados a cliente de outra empresa
+  const otherOrg = (await db.one('SELECT org_id FROM deliveries WHERE id = $1', [mine.data.delivery.id])).org_id;
+  await assert.rejects(db.query(
+    `INSERT INTO deliveries (org_id, date, customer_id, source) VALUES ($1, $2, $3, 'manual')`, [otherOrg, DATE, theirs.id]), /customer_org_fk/);
+  await assert.rejects(db.query(
+    'INSERT INTO customer_places (org_id, customer_id, lat, lng) VALUES ($1, $2, 0, 0)', [otherOrg, theirs.id]), /customer_org_fk/);
 });
 
 test('destinatário: link → marca o local → acompanha → entregue', async () => {

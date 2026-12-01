@@ -125,16 +125,19 @@
       </section>
 
       <section>
-        <h2>Pedir localização ao cliente</h2>
-        <p class="muted">Gera um link para o cliente marcar no mapa onde quer receber. Pelo mesmo link ele acompanha a entrega.</p>
-        <form id="linkForm" novalidate>
+        <h2>Entrega por cliente</h2>
+        <p class="muted">Digite o nome ou o telefone. Cliente que já recebeu usa o local salvo, sem pedir de novo. Cliente novo recebe um link para marcar no mapa onde quer receber e acompanhar a entrega.</p>
+        <form id="linkForm" novalidate autocomplete="off">
           <div class="row">
-            <input id="linkName" placeholder="Nome do cliente ou nº do pedido" required>
-            <input id="linkPhone" type="tel" placeholder="WhatsApp do cliente">
+            <input id="linkName" placeholder="Nome do cliente ou nº do pedido" required aria-autocomplete="list" aria-controls="custSuggest">
+            <input id="linkPhone" type="tel" placeholder="WhatsApp do cliente" aria-autocomplete="list" aria-controls="custSuggest">
           </div>
+          <ul class="list suggest hidden" id="custSuggest" role="listbox" aria-label="Clientes já cadastrados"></ul>
+          <div id="custPicked" class="picked hidden"></div>
           <div class="row" style="margin-top:.5rem">
-            <select id="linkDriver" class="driver-select" aria-label="Entregador"></select>
-            <button class="primary shrink">Criar link</button>
+            <select id="linkDriver" class="driver-select" aria-label="Entregador" style="min-width:9rem"></select>
+            <button type="button" class="primary shrink hidden" id="useSaved">Usar local salvo</button>
+            <button class="shrink" id="linkSubmit">Criar link</button>
           </div>
         </form>
         <div id="linkResult"></div>

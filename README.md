@@ -118,6 +118,8 @@ organizations ─┬─< users (dono | operador) ──< sessions (só o hash do
 
 **Regras de projeto:**
 - **Isolamento entre clientes do SaaS:** toda tabela tem `org_id`, e nenhuma consulta cruza empresas.
+  Entregas e locais salvos apontam para o cliente por `(customer_id, org_id)`, então o próprio banco
+  recusa ligar uma entrega a um cliente de outra empresa.
 - **Datas:** todo instante é `timestamptz` (UTC). `date` é o dia no **fuso da empresa** (configurável),
   e as previsões são mostradas no horário local dela.
 - **Nada de histórico sobrescrito:** recalcular a rota cria uma nova versão, e posições, mudanças de status e
@@ -129,8 +131,22 @@ organizations ─┬─< users (dono | operador) ──< sessions (só o hash do
 - **Migrações versionadas:** `src/migrations/NNN_*.sql`, aplicadas em ordem na inicialização,
   registradas em `schema_migrations`, com trava para dois servidores não migrarem juntos.
 
-**Cliente recorrente:** ao criar uma entrega com um telefone já conhecido, o cliente é reaproveitado.
-Se a entrega veio sem local, o sistema usa o último local dele (de preferência um que ele mesmo confirmou).
+**Cliente recorrente (nome, telefone e local salvos):** em **"Entrega por cliente"**, digite o nome ou o telefone.
+A lista mostra os clientes já cadastrados com o local salvo. Escolha um e clique em **Usar local salvo**: a entrega
+é criada no mesmo local, sem pedir a localização de novo. **Pedir novo local** manda o link para o cliente
+marcar outro ponto.
+
+Como o cliente é encontrado, em ordem:
+1. **Escolhido na busca** (`customer_id`): vale o que o operador escolheu.
+2. **Telefone:** é a chave única por empresa (normalizado para `55 + DDD + número`, então
+   `(62) 99988-7766` e `62999887766` são o mesmo cliente).
+3. **Nome, quando não há telefone:** sem acento, maiúsculas ou espaços extras (`João  Conceição` = `joao conceicao`).
+   Só reaproveita se houver **um único** cliente com esse nome. Com duas "Ana Paula", cria um cadastro novo,
+   para não misturar o local de pessoas diferentes. Nesse caso, escolha a pessoa certa na busca.
+
+Colar só o nome de um cliente conhecido em "Adicionar entregas" (ex.: `Maria Souza`) também usa o local salvo.
+O local usado é o **verificado mais recente** (marcado pelo cliente no link ou corrigido pelo operador);
+sem nenhum verificado, o último usado.
 
 **LGPD:**
 - O aceite do cliente guarda data e **versão do termo**.

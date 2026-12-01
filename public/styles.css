@@ -119,6 +119,10 @@ button:disabled { opacity: .55; cursor: progress; }
 .recipient .big { font-size: 1.1rem; }
 .recipient #gps { width: 100%; padding: .75rem; }
 .recipient #results li { border: 0; padding: .2rem 0; }
+.suggest { margin: .3rem 0 0; border: 1px solid var(--border); border-radius: 8px; max-height: 260px; overflow-y: auto; }
+.suggest li { padding: .45rem .6rem; cursor: pointer; display: block; }
+.suggest li:hover, .suggest li.active { background: var(--bg); }
+.picked { margin-top: .5rem; padding: .5rem .6rem; border: 1px solid var(--ok); border-radius: 8px; font-size: .9rem; overflow-wrap: anywhere; }
 .link-box { margin-top: .5rem; padding: .6rem; border: 1px dashed var(--border); border-radius: 8px; }
 .chip { display: inline-block; font-size: .75rem; padding: .05rem .45rem; border-radius: 999px; border: 1px solid var(--border); margin-left: .25rem; white-space: nowrap; }
 .chip.ok { color: var(--ok); border-color: currentColor; }

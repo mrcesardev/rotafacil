@@ -40,21 +40,82 @@ function phoneDigits(phone) {
   return d.length >= 12 ? d : null;
 }
 
-/** Acha o cliente pelo telefone (cliente recorrente) ou cria um novo. */
-async function findOrCreateCustomer(q, orgId, { name, phone }) {
+/**
+ * Acha o cliente recorrente ou cria um novo. Ordem de busca:
+ *  1. customerId: o operador escolheu o cliente na busca;
+ *  2. telefone: chave única por empresa (55 + DDD + número);
+ *  3. nome, sem telefone: só reaproveita se houver exatamente um cliente com
+ *     esse nome (sem acento/maiúsculas). Com dois "Maria", cria um novo, para
+ *     não misturar os locais de pessoas diferentes.
+ * Devolve a linha do cliente com is_new e matched_by ('id' | 'telefone' | 'nome' | null).
+ */
+async function findOrCreateCustomer(q, orgId, { name, phone, customerId = null }) {
   const digits = phoneDigits(phone);
+  if (customerId) {
+    const c = await q.one(
+      'SELECT * FROM customers WHERE id = $1 AND org_id = $2 AND anonymized_at IS NULL FOR UPDATE', [customerId, orgId]);
+    if (c) {
+      // telefone novo que já é de outro cliente: o telefone manda (é a chave única)
+      if (digits && digits !== c.phone_digits) {
+        const owner = await q.one('SELECT id FROM customers WHERE org_id = $1 AND phone_digits = $2', [orgId, digits]);
+        if (owner) return findOrCreateCustomer(q, orgId, { name, phone });
+      }
+      const row = await q.one(
+        `UPDATE customers SET name = COALESCE($2, name),
+           phone = CASE WHEN $4::text IS NULL THEN phone ELSE $3 END, phone_digits = COALESCE($4, phone_digits)
+         WHERE id = $1 RETURNING *`,
+        [c.id, name || null, phone || null, digits],
+      );
+      return { ...row, is_new: false, matched_by: 'id' };
+    }
+  }
   if (digits) {
-    return q.one(
+    const row = await q.one(
       `INSERT INTO customers (org_id, name, phone, phone_digits) VALUES ($1, $2, $3, $4)
        ON CONFLICT (org_id, phone_digits) WHERE phone_digits IS NOT NULL
        DO UPDATE SET name = COALESCE(EXCLUDED.name, customers.name), phone = EXCLUDED.phone, anonymized_at = NULL
        RETURNING *, (xmax = 0) AS is_new`,
       [orgId, name || null, phone, digits],
     );
+    return { ...row, matched_by: row.is_new ? null : 'telefone' };
   }
-  return q.one(
-    'INSERT INTO customers (org_id, name, phone) VALUES ($1, $2, $3) RETURNING *, true AS is_new',
+  if (name) {
+    const same = await q.many(
+      `SELECT * FROM customers WHERE org_id = $1 AND anonymized_at IS NULL AND name_key = rf_name_key($2) LIMIT 2`,
+      [orgId, name],
+    );
+    if (same.length === 1) return { ...same[0], is_new: false, matched_by: 'nome' };
+  }
+  const row = await q.one(
+    'INSERT INTO customers (org_id, name, phone) VALUES ($1, $2, $3) RETURNING *',
     [orgId, name || null, phone || null],
+  );
+  return { ...row, is_new: true, matched_by: null };
+}
+
+/**
+ * Busca para o operador escolher o cliente: por nome (parte do nome, sem
+ * acento) ou por telefone (4+ dígitos). Traz o local que será usado na
+ * próxima entrega, para não precisar pedir de novo.
+ */
+function searchCustomers(q, orgId, text, limit = 10) {
+  const t = String(text || '').trim().slice(0, 100) || null;
+  const digits = String(t || '').replace(/\D/g, '');
+  return q.many(
+    `SELECT c.id, c.name, c.phone, c.created_at,
+            (SELECT count(*) FROM deliveries d WHERE d.customer_id = c.id) AS deliveries,
+            (SELECT max(date) FROM deliveries d WHERE d.customer_id = c.id) AS last_date,
+            p.lat, p.lng, p.address, p.reference, p.verified_by, p.last_used_at AS place_used_at
+     FROM customers c
+     LEFT JOIN LATERAL (SELECT * FROM customer_places cp WHERE cp.customer_id = c.id
+                        ORDER BY verified_at DESC NULLS LAST, last_used_at DESC LIMIT 1) p ON true
+     WHERE c.org_id = $1 AND c.anonymized_at IS NULL
+       AND ($2::text IS NULL OR c.name_key LIKE '%' || rf_name_key($2) || '%'
+            OR ($3 <> '' AND c.phone_digits LIKE '%' || $3 || '%'))
+     ORDER BY ($3 <> '' AND c.phone_digits LIKE '%' || $3) DESC, (c.name_key = rf_name_key($2)) DESC NULLS LAST,
+              last_date DESC NULLS LAST, c.created_at DESC
+     LIMIT $4`,
+    [orgId, t, digits.length >= 4 ? digits : '', limit],
   );
 }
 
@@ -211,7 +272,7 @@ async function purgeExpired(db) {
 module.exports = {
   isValidTimeZone, todayIn, hhmmIn,
   logEvent,
-  phoneDigits, findOrCreateCustomer, lastPlace, savePlace, anonymizeCustomer,
+  phoneDigits, findOrCreateCustomer, searchCustomers, lastPlace, savePlace, anonymizeCustomer,
   listDeliveries, getDelivery, listDrivers, listRoutes, POSITION_MAX_AGE_HOURS,
   purgeExpired,
 };

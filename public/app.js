@@ -187,11 +187,18 @@ $('users').addEventListener('click', async (e) => {
 });
 
 // ---------- clientes (LGPD) ----------
+const brDate = (iso) => String(iso).split('-').reverse().join('/');
+function placeText(c) {
+  if (c.lat == null) return 'Sem local salvo';
+  const who = c.verified_by === 'cliente' ? ' · ✅ marcado pelo cliente' : c.verified_by === 'operador' ? ' · ✅ corrigido pelo operador' : '';
+  return `📍 ${esc(c.address && c.address !== 'Marcado pelo cliente' ? c.address : `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`)}${c.reference ? ` · 📝 ${esc(c.reference)}` : ''}${who}`;
+}
 async function searchCustomers() {
   const list = await api(`/api/customers?q=${encodeURIComponent($('custSearch').value.trim())}`);
   $('customers').innerHTML = list.length ? list.map((c) => `
     <li><div class="grow"><div class="title">${esc(c.name || 'Sem nome')}</div>
-      <div class="muted">${esc(c.phone || 'sem telefone')} · ${c.deliveries} entrega(s)${c.last_date ? ` · última ${c.last_date.split('-').reverse().join('/')}` : ''}</div></div>
+      <div class="muted">${esc(c.phone || 'sem telefone')} · ${c.deliveries} entrega(s)${c.last_date ? ` · última ${brDate(c.last_date)}` : ''}</div>
+      <div class="muted">${placeText(c)}</div></div>
       ${isOwner() ? `<button class="small danger" data-cust-del="${c.id}">Apagar dados</button>` : ''}</li>`).join('')
     : '<li class="muted">Nenhum cliente encontrado.</li>';
 }
@@ -315,24 +322,133 @@ async function getLink(id) {
   return r.token;
 }
 
-$('linkForm').addEventListener('submit', async (e) => {
+// ---------- busca do cliente (nome ou telefone) ----------
+const cust = { picked: null, list: [], active: -1, timer: null, seq: 0 };
+
+function pickCustomer(c) {
+  cust.picked = c;
+  $('custSuggest').classList.add('hidden');
+  if (c) {
+    $('linkName').value = c.name || '';
+    $('linkPhone').value = c.phone || '';
+    $('custPicked').innerHTML = `<b>Cliente cadastrado:</b> ${esc(c.name || 'Sem nome')}${c.phone ? ` · ${esc(c.phone)}` : ''}`
+      + ` · ${c.deliveries} entrega(s)<br><span class="muted">${placeText(c)}</span>`
+      + ' <button type="button" class="small" id="custUnpick" style="margin-left:.3rem">Trocar</button>';
+  }
+  $('custPicked').classList.toggle('hidden', !c);
+  const saved = !!(c && c.lat != null);
+  $('useSaved').classList.toggle('hidden', !saved);
+  $('linkSubmit').textContent = saved ? 'Pedir novo local' : 'Criar link';
+}
+
+function renderSuggest() {
+  const box = $('custSuggest');
+  box.classList.toggle('hidden', !cust.list.length);
+  box.innerHTML = cust.list.map((c, i) => `
+    <li role="option" data-i="${i}" class="${i === cust.active ? 'active' : ''}" aria-selected="${i === cust.active}">
+      <div class="title">${esc(c.name || 'Sem nome')}${c.phone ? ` <span class="muted">${esc(c.phone)}</span>` : ''}</div>
+      <div class="muted">${placeText(c)}${c.last_date ? ` · última ${brDate(c.last_date)}` : ''}</div>
+    </li>`).join('');
+}
+
+function lookup(text) {
+  clearTimeout(cust.timer);
+  const t = text.trim();
+  if (t.replace(/\D/g, '').length < 4 && t.length < 2) { cust.list = []; renderSuggest(); return; }
+  cust.timer = setTimeout(async () => {
+    const seq = ++cust.seq;
+    const list = await api(`/api/customers?limit=8&q=${encodeURIComponent(t)}`).catch(() => []);
+    if (seq !== cust.seq) return; // resposta atrasada de uma busca anterior
+    cust.list = list;
+    cust.active = -1;
+    renderSuggest();
+  }, 250);
+}
+
+for (const id of ['linkName', 'linkPhone']) {
+  $(id).addEventListener('input', () => {
+    if (cust.picked) pickCustomer(null); // mexeu no nome/telefone: deixa de ser o cliente escolhido
+    lookup($(id).value);
+  });
+  $(id).addEventListener('keydown', (e) => {
+    if ($('custSuggest').classList.contains('hidden')) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = cust.list.length;
+      // -1 = nenhum destacado; as setas andam em ciclo por -1, 0, …, n-1
+      cust.active = ((cust.active + 1 + (e.key === 'ArrowDown' ? 1 : -1) + n + 1) % (n + 1)) - 1;
+      renderSuggest();
+    } else if (e.key === 'Enter' && cust.active >= 0) {
+      e.preventDefault();
+      pickCustomer(cust.list[cust.active]);
+    } else if (e.key === 'Escape') {
+      cust.list = [];
+      renderSuggest();
+    }
+  });
+}
+$('custSuggest').addEventListener('mousedown', (e) => {
+  const li = e.target.closest('[data-i]');
+  if (!li) return;
   e.preventDefault();
-  const name = $('linkName').value.trim();
-  if (!name) return toast('Informe o nome do cliente ou o número do pedido.');
-  try {
-    const { delivery, recurring } = await api('/api/deliveries', {
-      method: 'POST',
-      body: { date: $('date').value, customer_name: name, phone: $('linkPhone').value, driver_id: $('linkDriver').value || null },
-    });
-    const token = await getLink(delivery.id);
-    $('linkResult').innerHTML = `<p class="muted" style="margin:.6rem 0 0">Link criado para <b>${esc(name)}</b>:</p>`
-      + (recurring ? '<p class="chip ok" style="margin:.3rem 0">Cliente recorrente: já usamos o último local dele. O link serve para confirmar ou mudar.</p>' : '')
-      + shareBox(delivery, token);
-    $('linkName').value = '';
-    $('linkPhone').value = '';
-    await refresh();
-  } catch (err) { toast(err.message); }
+  pickCustomer(cust.list[Number(li.dataset.i)]);
 });
+$('custPicked').addEventListener('click', (e) => {
+  if (e.target.id !== 'custUnpick') return;
+  pickCustomer(null);
+  $('linkName').value = '';
+  $('linkPhone').value = '';
+  $('linkName').focus();
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#linkForm')) $('custSuggest').classList.add('hidden');
+});
+
+function resetCustomerForm() {
+  pickCustomer(null);
+  cust.list = [];
+  renderSuggest();
+  $('linkName').value = '';
+  $('linkPhone').value = '';
+}
+
+async function createForCustomer(withLink) {
+  const name = $('linkName').value.trim();
+  if (!name && !cust.picked) return toast('Informe o nome do cliente ou o número do pedido.');
+  const btn = withLink ? $('linkSubmit') : $('useSaved');
+  btn.disabled = true;
+  try {
+    const { delivery, recurring, matched_by: matchedBy } = await api('/api/deliveries', {
+      method: 'POST',
+      body: {
+        date: $('date').value, customer_id: cust.picked?.id ?? null, customer_name: name, phone: $('linkPhone').value,
+        driver_id: $('linkDriver').value || null,
+      },
+    });
+    const how = matchedBy === 'nome' ? ' (achado pelo nome)' : matchedBy === 'telefone' ? ' (achado pelo telefone)' : '';
+    if (!withLink && recurring) {
+      $('linkResult').innerHTML = `<p class="chip ok" style="margin:.6rem 0 0">Entrega de <b>${esc(delivery.customer_name || name)}</b> criada no local salvo${how}.</p>`;
+    } else {
+      const token = await getLink(delivery.id);
+      $('linkResult').innerHTML = `<p class="muted" style="margin:.6rem 0 0">Link criado para <b>${esc(delivery.customer_name || name)}</b>:</p>`
+        + (recurring ? `<p class="chip ok" style="margin:.3rem 0">Cliente recorrente${how}: já usamos o último local dele. O link serve para confirmar ou mudar.</p>` : '')
+        + shareBox(delivery, token);
+    }
+    resetCustomerForm();
+    await refresh();
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+$('linkForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (cust.active >= 0 && !$('custSuggest').classList.contains('hidden')) return;
+  createForCustomer(true);
+});
+$('useSaved').addEventListener('click', () => createForCustomer(false));
 
 document.addEventListener('click', async (e) => {
   const link = e.target.closest('[data-copy]')?.dataset.copy;
@@ -360,7 +476,8 @@ $('bulkAdd').addEventListener('click', async () => {
       body: { date: $('date').value, text, driver_id: $('bulkDriver').value || null },
     });
     const bad = results.filter((r) => !r.ok);
-    $('bulkResult').innerHTML = `${results.length - bad.length} de ${results.length} localizadas.`
+    const rec = results.filter((r) => r.recurring).length;
+    $('bulkResult').innerHTML = `${results.length - bad.length} de ${results.length} localizadas${rec ? ` (${rec} no local salvo do cliente)` : ''}.`
       + (bad.length ? `<br><span class="warn" style="display:block;margin-top:.3rem">Sem localização: ${bad.map((b) => esc(b.name || `#${b.id}`)).join(', ')}. Use “📍” na lista para marcar no mapa.</span>` : '');
     $('bulkText').value = '';
     await refresh(true);
