@@ -11,7 +11,6 @@ const nf1 = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFr
 const nf0 = new Intl.NumberFormat('pt-BR');
 const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
 const km = (x) => `${nf1.format(x)} km`;
-const brDate = (d) => d.split('-').reverse().join('/');
 const shift = (date, days) => new Date(Date.parse(`${date}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
 function presetRange(p) {
@@ -28,12 +27,7 @@ function presetRange(p) {
 }
 
 async function start() {
-  try {
-    me = await api('/api/me');
-  } catch {
-    location.href = '/';
-    return;
-  }
+  me = await Shell.boot('relatorios');
   const [f, t] = presetRange('7');
   $('from').value = f;
   $('to').value = t;

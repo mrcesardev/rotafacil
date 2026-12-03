@@ -4,230 +4,76 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0f7b5f">
-  <title>RotaFácil</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230f7b5f'/%3E%3Cg fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='6' cy='18' r='2'/%3E%3Ccircle cx='18' cy='6' r='2'/%3E%3Cpath d='M8 18h7.5a3 3 0 0 0 0-6h-7a3 3 0 0 1 0-6H16'/%3E%3C/g%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <title>Início · RotaFácil</title>
+  <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <!-- Login / cadastro -->
-  <div id="auth" class="auth hidden">
-    <div class="auth-box">
-      <div class="brand"><span class="brand-mark"><i data-icon="route"></i></span>RotaFácil</div>
-      <p class="tagline">Rotas de entrega para toda a equipe, sem complicação.</p>
-      <div class="card">
-        <div class="seg tabs" role="tablist" aria-label="Acesso">
-          <button type="button" data-mode="login" class="active" role="tab" aria-selected="true">Entrar</button>
-          <button type="button" data-mode="register" role="tab" aria-selected="false">Criar conta</button>
-        </div>
-        <form id="authForm">
-          <div id="nameField" class="hidden">
-            <label for="authOrg">Nome da empresa</label>
-            <input id="authOrg" autocomplete="organization" placeholder="Ex.: Doces da Ana">
-            <label for="authName">Seu nome</label>
-            <input id="authName" autocomplete="name">
-          </div>
-          <label for="authEmail">E-mail</label>
-          <input id="authEmail" type="email" autocomplete="email" inputmode="email" required>
-          <label for="authPassword">Senha</label>
-          <div class="pw-wrap">
-            <input id="authPassword" type="password" autocomplete="current-password" minlength="8" required>
-            <button type="button" class="icon ghost" id="pwToggle" aria-label="Mostrar senha"><i data-icon="eye"></i></button>
-          </div>
-          <p class="muted hidden" id="pwHint" style="margin:.3rem 0 0">Mínimo de 8 caracteres.</p>
-          <p id="authError" class="warn hidden" role="alert" style="margin-top:.8rem"></p>
-          <button class="primary block lg" id="authSubmit">Entrar</button>
-        </form>
-      </div>
-    </div>
-  </div>
-
-  <!-- Aplicativo -->
-  <div id="app" class="app hidden">
-    <aside class="side">
-      <header class="topbar">
-        <div class="row">
-          <div class="brand"><span class="brand-mark"><i data-icon="route"></i></span><span>RotaFácil</span></div>
-          <a href="/relatorios" class="btn icon ghost shrink" title="Relatórios" aria-label="Relatórios"><i data-icon="chart"></i></a>
-          <button type="button" class="icon ghost shrink" id="toggleSettings" title="Configurações" aria-label="Configurações"><i data-icon="settings"></i></button>
-          <button type="button" class="icon ghost shrink" id="logout" title="Sair" aria-label="Sair"><i data-icon="logout"></i></button>
-        </div>
-        <div class="datebar">
-          <button type="button" class="icon" id="prevDay" aria-label="Dia anterior"><i data-icon="left"></i></button>
-          <input type="date" id="date" aria-label="Data das entregas">
-          <button type="button" class="icon" id="nextDay" aria-label="Próximo dia"><i data-icon="right"></i></button>
-          <button type="button" class="small" id="todayBtn">Hoje</button>
+  <div class="shell">
+    <nav id="nav" class="nav" aria-label="Menu principal"></nav>
+    <main class="main">
+      <header class="pagebar" id="pagebar">
+        <h1 id="hello">Início</h1>
+        <div class="actions">
+          <a href="/operacao" class="btn primary small"><i data-icon="map"></i> <span class="hide-sm">Abrir operação do dia</span><span class="show-sm">Operação</span></a>
         </div>
       </header>
 
-      <div class="side-scroll" id="sideScroll">
-        <div class="summary" id="summary" aria-label="Resumo do dia"></div>
+      <div class="page">
+        <div class="section-title" style="margin-top:.2rem">Hoje <span id="todayLabel" style="text-transform:none;letter-spacing:0;font-weight:500"></span></div>
+        <div class="stats" id="todayStats"></div>
 
-        <section id="driversSec">
-          <details class="sec" open>
-            <summary class="sec-head">
-              <h2><i data-icon="users"></i> Entregadores <span class="count" id="driverCount">0</span></h2>
-              <i data-icon="right" class="chev"></i>
-            </summary>
-            <p class="muted sec-desc">A rota de cada um começa onde ele está. Em <b>Partida</b>, cole a localização que ele mandou no WhatsApp.</p>
-            <ul class="list" id="drivers"></ul>
-            <form id="driverForm" class="add-inline">
-              <input id="driverName" placeholder="Nome do entregador" required aria-label="Nome do entregador">
-              <input id="driverPhone" type="tel" placeholder="WhatsApp (opcional)" aria-label="WhatsApp do entregador">
-              <button class="icon primary" style="width:40px;height:40px" aria-label="Adicionar entregador" title="Adicionar entregador"><i data-icon="plus"></i></button>
-            </form>
-          </details>
-        </section>
+        <div class="grid cols-3" style="margin-top:1rem">
+          <section class="panel">
+            <div class="panel-head"><h2>Rotas de hoje</h2><a href="/operacao">Ver no mapa →</a></div>
+            <p class="panel-sub">Progresso de cada entregador.</p>
+            <div id="todayRoutes"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>Precisa de atenção</h2></div>
+            <p class="panel-sub">O que resolver para as entregas saírem certas.</p>
+            <ul class="alerts" id="alerts"></ul>
+          </section>
+        </div>
 
-        <section id="newSec">
-          <div class="sec-head"><h2><i data-icon="plus"></i> Nova entrega</h2></div>
-          <div class="seg" role="tablist" aria-label="Como adicionar" id="newTabs" style="margin-top:.5rem">
-            <button type="button" role="tab" data-tab="cliente" aria-selected="true" class="active">Por cliente</button>
-            <button type="button" role="tab" data-tab="lista" aria-selected="false">Colar do WhatsApp</button>
+        <div class="section-title">Desempenho
+          <div class="seg" id="period" role="group" aria-label="Período" style="text-transform:none;letter-spacing:0;font-weight:500">
+            <button type="button" data-p="7">7 dias</button>
+            <button type="button" data-p="30" class="active">30 dias</button>
+            <button type="button" data-p="month">Este mês</button>
           </div>
+        </div>
+        <p class="page-sub" id="periodLabel"></p>
+        <div class="stats" id="perfStats"></div>
 
-          <div class="tabpanel" data-panel="cliente">
-            <p class="muted" style="margin:0 0 .5rem">Digite o nome ou o telefone. Cliente conhecido usa o local salvo; cliente novo recebe um link para marcar no mapa onde quer receber.</p>
-            <form id="linkForm" novalidate autocomplete="off">
-              <div class="row">
-                <input id="linkName" placeholder="Nome ou nº do pedido" required aria-label="Nome do cliente ou número do pedido" aria-autocomplete="list" aria-controls="custSuggest">
-                <input id="linkPhone" type="tel" placeholder="WhatsApp do cliente" aria-label="WhatsApp do cliente" aria-autocomplete="list" aria-controls="custSuggest">
-              </div>
-              <ul class="list suggest hidden" id="custSuggest" role="listbox" aria-label="Clientes já cadastrados"></ul>
-              <div id="custPicked" class="picked hidden"></div>
-              <label for="linkDriver">Entregar com</label>
-              <select id="linkDriver" class="driver-select"></select>
-              <div class="row" style="margin-top:.6rem">
-                <button type="button" class="primary hidden" id="useSaved"><i data-icon="check"></i> Usar local salvo</button>
-                <button id="linkSubmit"><i data-icon="link"></i> Criar link</button>
-              </div>
-            </form>
-            <div id="linkResult"></div>
-          </div>
-
-          <div class="tabpanel hidden" data-panel="lista">
-            <p class="muted" style="margin:0 0 .5rem">Uma localização por linha. O texto antes do link vira o nome do cliente. Ex.: <code>Maria - https://maps.app.goo.gl/…</code></p>
-            <textarea id="bulkText" aria-label="Localizações coladas" placeholder="João - https://maps.google.com/?q=-23.56,-46.65&#10;Ana -23.5489, -46.6388&#10;Pedro - Rua Augusta, 1500, São Paulo"></textarea>
-            <label for="bulkDriver">Entregar com</label>
-            <select id="bulkDriver" class="driver-select"></select>
-            <button type="button" class="primary block" id="bulkAdd" style="margin-top:.6rem"><i data-icon="plus"></i> Adicionar entregas</button>
-            <div id="bulkResult" class="muted" style="margin-top:.5rem"></div>
-          </div>
-        </section>
-
-        <section id="dlvSec">
-          <div class="sec-head"><h2><i data-icon="inbox"></i> Entregas do dia <span class="count" id="countInfo">0</span></h2></div>
-          <div class="filters-chips" id="dlvFilter" role="group" aria-label="Filtrar entregas" style="margin-top:.5rem"></div>
-          <div class="assign-bar" id="assignBar">
-            <label class="check shrink"><input type="checkbox" id="selectAll"> <span id="selInfo">Todas</span></label>
-            <select id="assignDriver" class="driver-select" aria-label="Atribuir a"></select>
-            <button type="button" class="small primary" id="assignBtn">Atribuir</button>
-          </div>
-          <ul class="list" id="deliveries"></ul>
-        </section>
-
-        <section id="routesSec">
-          <div class="sec-head"><h2><i data-icon="route"></i> Rotas do dia</h2></div>
-          <div id="routes"></div>
-        </section>
+        <div class="grid cols-2" style="margin-top:1rem">
+          <section class="panel">
+            <div class="panel-head"><h2>Entregas por dia</h2></div>
+            <p class="panel-sub">Entregues, não entregues e pendentes em cada dia.</p>
+            <div id="chDaily"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>Pontualidade</h2></div>
+            <p class="panel-sub">% das entregas feitas até 15 min depois da previsão.</p>
+            <div id="chOnTime"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>Entregas por entregador</h2><a href="/relatorios">Relatório completo →</a></div>
+            <p class="panel-sub">Total no período. Passe o mouse para ver sucesso e pontualidade.</p>
+            <div id="chDrivers"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>Quilômetros planejados</h2></div>
+            <p class="panel-sub">Distância das rotas geradas, somando todos os entregadores.</p>
+            <div id="chKm"></div>
+          </section>
+        </div>
       </div>
-
-      <div class="side-foot">
-        <button type="button" class="primary block lg" id="planBtn"><i data-icon="nav"></i> Gerar rotas de todos</button>
-        <div id="planInfo" class="muted"></div>
-      </div>
-    </aside>
-
-    <div class="mapwrap">
-      <div id="map"></div>
-      <div id="mapHint" class="map-hint hidden" role="status"></div>
-      <div id="legend" class="map-legend" aria-label="Legenda"></div>
-    </div>
-
-    <nav class="mobile-tabs" aria-label="Visualização">
-      <button type="button" data-view="list" class="active"><i data-icon="list"></i> Lista</button>
-      <button type="button" data-view="map"><i data-icon="map"></i> Mapa</button>
-    </nav>
+    </main>
   </div>
-
-  <!-- Configurações -->
-  <dialog id="settings" class="modal wide" aria-labelledby="settingsTitle">
-    <div class="modal-head"><h2 id="settingsTitle">Configurações</h2>
-      <button type="button" class="icon ghost" data-close aria-label="Fechar"><i data-icon="x"></i></button></div>
-    <div class="modal-body">
-      <div class="seg" role="tablist" id="setTabs" style="margin-bottom:.4rem">
-        <button type="button" role="tab" data-tab="prefs" class="active" aria-selected="true">Preferências</button>
-        <button type="button" role="tab" data-tab="team" aria-selected="false">Equipe</button>
-        <button type="button" role="tab" data-tab="lgpd" aria-selected="false">Clientes (LGPD)</button>
-      </div>
-
-      <div data-panel="prefs">
-        <p class="note hidden" id="ownerOnly">Só o dono da conta pode alterar as preferências.</p>
-        <label for="depotInput">Base padrão (opcional): de onde sai quem não tem ponto de partida</label>
-        <div class="row">
-          <input id="depotInput" placeholder="Link, coordenadas ou endereço">
-          <button type="button" class="shrink" id="depotFromInput">Usar</button>
-          <button type="button" class="shrink" id="depotPick" title="Marcar no mapa"><i data-icon="map"></i> Mapa</button>
-        </div>
-        <p class="muted" id="depotInfo" style="margin:.3rem 0 0"></p>
-        <div class="row">
-          <div><label for="startTime">Horário de saída</label><input id="startTime" type="time"></div>
-          <div><label for="serviceMin">Minutos por entrega</label><input id="serviceMin" type="number" min="0" max="120"></div>
-        </div>
-        <label class="check" style="margin-top:.7rem"><input type="checkbox" id="returnStart"> O entregador volta ao ponto de partida no fim</label>
-        <div class="row">
-          <div>
-            <label for="timezone">Fuso horário</label>
-            <select id="timezone">
-              <option value="America/Sao_Paulo">Brasília (SP, RJ, MG, Sul, NE…)</option>
-              <option value="America/Manaus">Amazonas (Manaus)</option>
-              <option value="America/Cuiaba">Mato Grosso (Cuiabá)</option>
-              <option value="America/Campo_Grande">Mato Grosso do Sul</option>
-              <option value="America/Porto_Velho">Rondônia</option>
-              <option value="America/Boa_Vista">Roraima</option>
-              <option value="America/Rio_Branco">Acre</option>
-              <option value="America/Noronha">Fernando de Noronha</option>
-            </select>
-          </div>
-          <div>
-            <label for="retention">Guardar dados pessoais por (dias)</label>
-            <input id="retention" type="number" min="30" max="3650">
-          </div>
-        </div>
-        <label for="waId">WhatsApp Cloud API: phone_number_id (opcional)</label>
-        <input id="waId" placeholder="ex.: 109876543210">
-        <button type="button" class="primary block" id="saveSettings" style="margin-top:1rem">Salvar preferências</button>
-      </div>
-
-      <div data-panel="team" class="hidden">
-        <ul class="list" id="users"></ul>
-        <form id="userForm" class="owner-only" novalidate style="margin-top:.8rem">
-          <h3 style="font-size:.95rem;margin-top:.4rem">Dar acesso a alguém</h3>
-          <div class="row">
-            <input id="userName" placeholder="Nome" required aria-label="Nome">
-            <input id="userEmail" type="email" placeholder="E-mail" required aria-label="E-mail">
-          </div>
-          <div class="row" style="margin-top:.5rem">
-            <input id="userPassword" type="text" placeholder="Senha inicial (mín. 8)" required aria-label="Senha inicial">
-            <select id="userRole" class="shrink" style="width:auto" aria-label="Papel"><option value="operador">Operador</option><option value="dono">Dono</option></select>
-          </div>
-          <button class="primary block" style="margin-top:.6rem"><i data-icon="plus"></i> Adicionar</button>
-        </form>
-      </div>
-
-      <div data-panel="lgpd" class="hidden">
-        <p class="muted" style="margin-top:.2rem">Os dados pessoais são apagados sozinhos depois do prazo definido em Preferências. Para atender um pedido de exclusão, busque o cliente e apague.</p>
-        <div class="row">
-          <input id="custSearch" placeholder="Nome ou telefone" aria-label="Buscar cliente">
-          <button type="button" class="shrink" id="custSearchBtn">Buscar</button>
-        </div>
-        <ul class="list" id="customers"></ul>
-      </div>
-    </div>
-  </dialog>
-
-  <script src="/vendor/leaflet/leaflet.js"></script>
   <script src="/common.js"></script>
-  <script src="/app.js"></script>
+  <script src="/shell.js"></script>
+  <script src="/charts.js"></script>
+  <script src="/home.js"></script>
 </body>
 </html>

@@ -8,7 +8,6 @@ let map;
 let layers;
 const markers = new Map(); // id da entrega → marcador
 
-const isOwner = () => state.me?.user?.role === 'dono';
 const driverById = (id) => state.drivers.find((d) => d.id === id);
 const driverColor = (id) => {
   const i = state.drivers.findIndex((d) => d.id === id);
@@ -20,79 +19,22 @@ const ago = (iso) => {
   const min = Math.round((Date.now() - new Date(iso)) / 60000);
   return min < 1 ? 'agora' : min < 60 ? `há ${min} min` : `há ${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
 };
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const isMobile = () => window.matchMedia('(max-width: 800px)').matches;
-
-// ---------- autenticação ----------
-let authMode = 'login';
-document.querySelectorAll('#auth .tabs button').forEach((b) => b.addEventListener('click', () => {
-  authMode = b.dataset.mode;
-  document.querySelectorAll('#auth .tabs button').forEach((x) => {
-    x.classList.toggle('active', x === b);
-    x.setAttribute('aria-selected', x === b);
-  });
-  const reg = authMode === 'register';
-  $('nameField').classList.toggle('hidden', !reg);
-  $('pwHint').classList.toggle('hidden', !reg);
-  $('authOrg').required = reg;
-  $('authName').required = reg;
-  $('authPassword').autocomplete = reg ? 'new-password' : 'current-password';
-  $('authSubmit').textContent = reg ? 'Criar conta' : 'Entrar';
-  $('authError').classList.add('hidden');
-  (reg ? $('authOrg') : $('authEmail')).focus();
-}));
-
-$('pwToggle').addEventListener('click', () => {
-  const show = $('authPassword').type === 'password';
-  $('authPassword').type = show ? 'text' : 'password';
-  $('pwToggle').setAttribute('aria-label', show ? 'Esconder senha' : 'Mostrar senha');
-});
-
-$('authForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  $('authError').classList.add('hidden');
-  const done = busy($('authSubmit'), authMode === 'register' ? 'Criando conta…' : 'Entrando…');
-  try {
-    await api(`/api/auth/${authMode}`, {
-      method: 'POST',
-      body: { org_name: $('authOrg').value, user_name: $('authName').value, email: $('authEmail').value, password: $('authPassword').value },
-    });
-    await start();
-  } catch (err) {
-    $('authError').textContent = err.message;
-    $('authError').classList.remove('hidden');
-  } finally {
-    done();
-  }
-});
-
-$('logout').addEventListener('click', async () => {
-  if (!await confirmDialog('Sair da conta?', 'Você vai precisar entrar de novo com e-mail e senha.', 'Sair')) return;
-  await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
-  location.reload();
-});
 
 // ---------- inicialização ----------
 async function start() {
-  try {
-    state.me = await api('/api/me');
-  } catch {
-    $('auth').classList.remove('hidden');
-    $('app').classList.add('hidden');
-    $('authEmail').focus();
-    return;
-  }
-  $('auth').classList.add('hidden');
-  $('app').classList.remove('hidden');
+  state.me = await Shell.boot('operacao');
+  const q = new URLSearchParams(location.search);
+  if (FILTERS.some((f) => f[0] === q.get('filtro'))) state.filter = q.get('filtro');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(q.get('data') || '')) $('date').value = q.get('data');
   if (!map) {
     ({ map } = await makeMap('map'));
     layers = L.layerGroup().addTo(map);
     map.on('click', onMapClick);
   }
   $('date').value = $('date').value || state.me.today;
-  fillSettings();
-  loadUsers();
   await refresh(true);
+  if (state.filter !== 'all') $('dlvSec').scrollIntoView({ block: 'start' });
 }
 
 async function refresh(fit = false) {
@@ -108,11 +50,6 @@ async function refresh(fit = false) {
 }
 
 // ---------- data ----------
-function shiftDate(iso, days) {
-  const d = new Date(`${iso}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 function setDate(v) {
   $('date').value = v;
   state.selected.clear();
@@ -156,7 +93,6 @@ function wireTabs(tabsId, scope) {
   });
 }
 wireTabs('newTabs', $('newSec'));
-wireTabs('setTabs', $('settings'));
 
 // ---------- marcar no mapa ----------
 function startPicking(p, text) {
@@ -181,136 +117,17 @@ async function onMapClick(e) {
   if (!p) return;
   stopPicking();
   const { lat, lng } = e.latlng;
-  if (p.type === 'depot') {
-    await saveSettings({ depot_lat: lat, depot_lng: lng, depot_address: 'Marcado no mapa' });
-    toast('Base padrão definida.', 'success');
-  } else if (p.type === 'driver') {
+  if (p.type === 'driver') {
     await setDriverStart(p.id, lat, lng, 'Marcado no mapa', 'mapa');
   }
 }
 
-// ---------- configurações ----------
-function fillSettings() {
-  const m = state.me;
-  $('startTime').value = m.start_time;
-  $('serviceMin').value = m.service_minutes;
-  $('returnStart').checked = m.return_to_start;
-  $('timezone').value = m.timezone;
-  $('retention').value = m.retention_days;
-  $('waId').value = m.whatsapp_phone_number_id || '';
-  // só o dono altera preferências e equipe
-  const owner = isOwner();
-  document.querySelectorAll('[data-panel=prefs] input, [data-panel=prefs] select, #saveSettings, #depotFromInput, #depotPick')
-    .forEach((el) => { el.disabled = !owner; });
-  $('ownerOnly').classList.toggle('hidden', owner);
-  document.querySelectorAll('.owner-only').forEach((el) => el.classList.toggle('hidden', !owner));
-  $('depotInfo').innerHTML = m.depot_lat != null
-    ? `${icon('home')} Base: ${esc(m.depot_address || '')} <span title="${m.depot_lat.toFixed(5)}, ${m.depot_lng.toFixed(5)}">(${m.depot_lat.toFixed(4)}, ${m.depot_lng.toFixed(4)})</span>`
-    : 'Sem base padrão.';
-}
-$('toggleSettings').addEventListener('click', () => openModal('settings'));
-
-async function saveSettings(extra = {}) {
-  const org = await api('/api/settings', {
-    method: 'PUT',
-    body: {
-      start_time: $('startTime').value || '08:00',
-      service_minutes: $('serviceMin').value,
-      return_to_start: $('returnStart').checked,
-      timezone: $('timezone').value,
-      retention_days: $('retention').value,
-      whatsapp_phone_number_id: $('waId').value,
-      ...extra,
-    },
-  });
-  state.me = { ...state.me, ...org };
-  fillSettings();
-  render();
-}
-$('saveSettings').addEventListener('click', async () => {
-  const done = busy($('saveSettings'), 'Salvando…');
-  try {
-    await saveSettings();
-    toast('Preferências salvas.', 'success');
-  } catch (e) { toast(e.message, 'error'); } finally { done(); }
-});
-
-$('depotFromInput').addEventListener('click', async () => {
-  if (!$('depotInput').value.trim()) return $('depotInput').focus();
-  const done = busy($('depotFromInput'));
-  try {
-    const r = await api('/api/parse', { method: 'POST', body: { input: $('depotInput').value } });
-    if (r.error) return toast(r.error, 'error');
-    await saveSettings({ depot_lat: r.lat, depot_lng: r.lng, depot_address: r.address || $('depotInput').value });
-    $('depotInput').value = '';
-    map.setView([r.lat, r.lng], 14);
-    toast('Base padrão definida.', 'success');
-  } catch (e) { toast(e.message, 'error'); } finally { done(); }
-});
-$('depotPick').addEventListener('click', () => {
-  $('settings').close();
-  startPicking({ type: 'depot' }, 'Toque no mapa onde fica a base.');
-});
-
-// ---------- equipe ----------
-async function loadUsers() {
-  const users = await api('/api/users');
-  $('users').innerHTML = users.map((u) => `
-    <li><span class="avatar badge" style="background:var(--muted);width:2rem;height:2rem">${esc(initials(u.name))}</span>
-      <div class="grow"><div class="title">${esc(u.name)} <span class="chip ${u.role === 'dono' ? 'info' : ''}">${u.role}</span>${u.id === state.me.user.id ? ' <span class="muted">(você)</span>' : ''}</div><div class="muted">${esc(u.email)}</div></div>
-    ${isOwner() && u.id !== state.me.user.id ? `<button class="icon ghost danger" data-user-del="${u.id}" title="Remover acesso" aria-label="Remover acesso de ${esc(u.name)}">${icon('trash')}</button>` : ''}</li>`).join('');
-}
-$('userForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (!$('userForm').reportValidity()) return;
-  try {
-    await api('/api/users', { method: 'POST', body: { name: $('userName').value, email: $('userEmail').value, password: $('userPassword').value, role: $('userRole').value } });
-    toast('Acesso criado. Passe o e-mail e a senha inicial para a pessoa.', 'success');
-    ['userName', 'userEmail', 'userPassword'].forEach((id) => { $(id).value = ''; });
-    loadUsers();
-  } catch (err) { toast(err.message, 'error'); }
-});
-$('users').addEventListener('click', async (e) => {
-  const id = e.target.closest('[data-user-del]')?.dataset.userDel;
-  if (id && await confirmDialog('Remover acesso?', 'A pessoa não vai mais conseguir entrar no painel.', 'Remover', true)) {
-    await api(`/api/users/${id}`, { method: 'DELETE' }).catch((err) => toast(err.message, 'error'));
-    loadUsers();
-  }
-});
-
-// ---------- clientes (LGPD) ----------
-const brDate = (iso) => String(iso).split('-').reverse().join('/');
+// ---------- local salvo do cliente ----------
 function placeText(c) {
   if (c.lat == null) return 'Sem local salvo';
   const who = c.verified_by === 'cliente' ? ' · ✅ marcado pelo cliente' : c.verified_by === 'operador' ? ' · ✅ corrigido pelo operador' : '';
   return `📍 ${esc(c.address && c.address !== 'Marcado pelo cliente' ? c.address : `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}`)}${c.reference ? ` · 📝 ${esc(c.reference)}` : ''}${who}`;
 }
-async function searchCustomers() {
-  const list = await api(`/api/customers?q=${encodeURIComponent($('custSearch').value.trim())}`);
-  $('customers').innerHTML = list.length ? list.map((c) => `
-    <li><div class="grow"><div class="title">${esc(c.name || 'Sem nome')}</div>
-      <div class="muted">${esc(fmtPhone(c.phone) || 'sem telefone')} · ${plural(c.deliveries, 'entrega', 'entregas')}${c.last_date ? ` · última ${brDate(c.last_date)}` : ''}</div>
-      <div class="muted">${placeText(c)}</div></div>
-      ${isOwner() ? `<button class="small danger" data-cust-del="${c.id}">Apagar dados</button>` : ''}</li>`).join('')
-    : '<li class="empty">Nenhum cliente encontrado.</li>';
-}
-$('custSearchBtn').addEventListener('click', () => searchCustomers().catch((e) => toast(e.message, 'error')));
-$('custSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('custSearchBtn').click(); } });
-$('customers').addEventListener('click', async (e) => {
-  const id = e.target.closest('[data-cust-del]')?.dataset.custDel;
-  if (!id) return;
-  const ok = await confirmDialog('Apagar dados do cliente?',
-    'Nome, telefone e localizações serão apagados. <b>Isso não pode ser desfeito.</b> As entregas continuam nos números, sem identificar a pessoa.',
-    'Apagar dados', true);
-  if (!ok) return;
-  try {
-    await api(`/api/customers/${id}`, { method: 'DELETE' });
-    toast('Dados do cliente apagados.', 'success');
-  } catch (err) { toast(err.message, 'error'); }
-  searchCustomers();
-  refresh();
-});
-
 // ---------- entregadores ----------
 $('driverForm').addEventListener('submit', async (e) => {
   e.preventDefault();

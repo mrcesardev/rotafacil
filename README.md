@@ -5,6 +5,22 @@ O operador recebe as localizações dos clientes no WhatsApp, cola no sistema, e
 divide as entregas entre os entregadores e monta a melhor ordem de cada rota. A meta é
 menos quilômetros, menos tempo e menos combustível.
 
+## O painel
+
+O painel tem um **menu lateral**, com uma página para cada função:
+
+| Menu | Endereço | O que tem |
+|---|---|---|
+| **Início** | `/` | Dashboard: números de hoje, progresso das rotas, o que precisa de atenção e gráficos do período (entregas por dia, pontualidade, entregas por entregador, km planejados), com comparação ao período anterior |
+| **Operação do dia** | `/operacao` | Mapa, entregadores, novas entregas, atribuição e geração das rotas (aceita `?filtro=pending\|unassigned\|noloc\|done` e `?data=AAAA-MM-DD`) |
+| **Entregadores** | `/entregadores` | Cadastro e desempenho dos últimos 30 dias |
+| **Clientes** | `/clientes` | Busca, local salvo e exclusão de dados (LGPD) |
+| **Relatórios** | `/relatorios` | Relatório completo por entregador, entregas longe do pino e planilha |
+| **Equipe** | `/equipe` | Quem acessa o painel (dono / operador) |
+| **Configurações** | `/configuracoes` | Base padrão, horário, tempo por entrega, fuso, LGPD e WhatsApp |
+
+O login fica em `/entrar`. Quem abre uma página sem estar logado é levado para lá e volta para a mesma página depois.
+
 ## Como funciona
 
 O operador decide **quais entregas vão com cada entregador**. O sistema calcula a
