@@ -691,3 +691,30 @@ a.dcard-link:hover .nm { text-decoration: underline; }
   .pager .grow { display: none; }
   .pager > .muted:first-child { flex: 1 1 100%; }
 }
+
+/* ---------- primeiros passos ---------- */
+.onboard { margin-bottom: 1.2rem; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow-sm); }
+.ob-progress { height: 8px; background: var(--panel-2); border-radius: 99px; overflow: hidden; border: 1px solid var(--border); }
+.ob-progress span { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width .4s; }
+.ob-count { font-size: .8rem; margin: .35rem 0 .4rem; }
+.ob-list { list-style: none; margin: 0; padding: 0; }
+.ob-step { display: flex; gap: .75rem; align-items: center; padding: .65rem 0; border-top: 1px solid var(--border); }
+.ob-step:first-child { border-top: 0; }
+.ob-check { width: 32px; height: 32px; border-radius: 50%; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
+.ob-check .ico { width: 16px; height: 16px; }
+.ob-step.current .ob-check { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.ob-step.done .ob-check { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.ob-step.done .ob-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--border-strong); font-weight: 500; }
+.ob-title { font-weight: 600; }
+.ob-text { font-size: .85rem; margin-top: .1rem; }
+.ob-step .grow { flex: 1; min-width: 0; }
+.ob-step .btn { flex: 0 0 auto; }
+.ob-title a { color: var(--text); text-decoration: none; }
+.ob-title a:hover { color: var(--accent); text-decoration: underline; }
+.ob-more { margin-top: .4rem; }
+.ob-more summary { cursor: pointer; color: var(--muted); font-size: .85rem; padding: .3rem 0; }
+@media (max-width: 700px) {
+  .ob-step { flex-wrap: wrap; }
+  .ob-step .grow { flex-basis: calc(100% - 32px - .75rem); }
+  .ob-step .btn { margin-left: calc(32px + .75rem); }
+}

@@ -457,3 +457,26 @@ test('histórico de entregas: período, busca, filtros, paginação e isolamento
   // a empresa principal não vê as entregas desta
   assert.strictEqual((await call('/api/deliveries/history?from=2026-09-01&to=2026-10-31')).data.total, 0);
 });
+
+test('primeiros passos: progresso vem dos dados e o guia pode ser ocultado', async () => {
+  const o = { as: (await call('/api/auth/register', { method: 'POST', body: { org_name: 'Nova', email: 'n@n.com', password: '12345678' }, as: '' })).setCookie.split(';')[0] };
+  const get = async () => (await call('/api/onboarding', o)).data;
+  const done = (ob) => ob.steps.filter((s) => s.done).map((s) => s.key);
+  let ob = await get();
+  assert.deepStrictEqual(done(ob), []);
+  assert.strictEqual(ob.complete, false);
+  assert.strictEqual(ob.dismissed, false);
+
+  await call('/api/settings', { method: 'PUT', body: { depot_lat: -23.5, depot_lng: -46.6, depot_address: 'Base' }, ...o });
+  const dr = (await call('/api/drivers', { method: 'POST', body: { name: 'Zé' }, ...o })).data;
+  await call('/api/deliveries/bulk', { method: 'POST', body: { date: DATE, driver_id: dr.id, text: 'Lia -23.49, -46.59' }, ...o });
+  ob = await get();
+  assert.deepStrictEqual(done(ob), ['base', 'drivers', 'deliveries']);
+
+  assert.strictEqual((await call('/api/onboarding', { method: 'PUT', body: { dismissed: true }, ...o })).status, 200);
+  assert.strictEqual((await get()).dismissed, true);
+  await call('/api/onboarding', { method: 'PUT', body: { dismissed: false }, ...o });
+  assert.strictEqual((await get()).dismissed, false);
+  // a empresa principal (com rota e entregador usando o link) não é afetada
+  assert.strictEqual((await call('/api/onboarding')).data.dismissed, false);
+});

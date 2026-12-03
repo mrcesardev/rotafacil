@@ -153,6 +153,32 @@ function createApp({ db }) {
 
   app.get('/api/me', requireAuth, (req, res) => res.json({ ...publicOrg(req.org), user: req.user }));
 
+  // guia de primeiros passos: cada passo é concluído pelos próprios dados da conta
+  app.get('/api/onboarding', requireAuth, wrap(async (req, res) => {
+    const r = await db.one(
+      `SELECT o.depot_lat IS NOT NULL AS base,
+              o.whatsapp_phone_number_id IS NOT NULL AS whatsapp,
+              o.onboarding_dismissed_at IS NOT NULL AS dismissed,
+              EXISTS (SELECT 1 FROM drivers WHERE org_id = o.id) AS drivers,
+              EXISTS (SELECT 1 FROM deliveries WHERE org_id = o.id) AS deliveries,
+              EXISTS (SELECT 1 FROM routes WHERE org_id = o.id AND current_plan_id IS NOT NULL) AS route,
+              EXISTS (SELECT 1 FROM events WHERE org_id = o.id AND actor_type = 'entregador') AS driver_used,
+              (SELECT count(*) FROM users WHERE org_id = o.id) > 1 AS team
+       FROM organizations o WHERE o.id = $1`,
+      [req.org.id],
+    );
+    const steps = ['base', 'drivers', 'deliveries', 'route', 'driver_used', 'team', 'whatsapp']
+      .map((key) => ({ key, done: r[key], optional: key === 'team' || key === 'whatsapp' }));
+    const required = steps.filter((s) => !s.optional);
+    res.json({ dismissed: r.dismissed, complete: required.every((s) => s.done), steps });
+  }));
+
+  app.put('/api/onboarding', requireAuth, wrap(async (req, res) => {
+    await db.query('UPDATE organizations SET onboarding_dismissed_at = CASE WHEN $2 THEN now() END WHERE id = $1',
+      [req.org.id, req.body.dismissed === true]);
+    res.json({ ok: true });
+  }));
+
   app.put('/api/settings', requireAuth, auth.requireOwner, wrap(async (req, res) => {
     const b = req.body;
     const o = req.org;

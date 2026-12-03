@@ -167,8 +167,66 @@ $('period').addEventListener('click', (e) => {
   loadPeriod().catch((err) => toast(err.message, 'error'));
 });
 
+/* ---------- primeiros passos (contas novas) ---------- */
+const STEPS = {
+  base: ['Defina a base', 'O endereço de onde os entregadores saem. É o ponto de partida das rotas.', '/configuracoes', 'Definir base', 'settings'],
+  drivers: ['Cadastre seus entregadores', 'Nome e WhatsApp de quem faz as entregas.', '/entregadores', 'Cadastrar entregador', 'bike'],
+  deliveries: ['Lance as entregas', 'Cole os pedidos com o link do Google Maps, coordenadas ou endereço. Clientes que já compraram são reconhecidos.', '/operacao', 'Lançar entregas', 'plus'],
+  route: ['Gere a rota', 'Atribua as entregas a um entregador e gere a rota na melhor ordem.', '/operacao', 'Gerar rota', 'route'],
+  driver_used: ['Envie o link ao entregador', 'Ele abre no celular, segue a ordem e marca cada entrega. Você acompanha tudo por aqui.', '/operacao', 'Enviar link', 'link'],
+  team: ['Convide sua equipe', 'Dê acesso ao painel para quem ajuda na operação.', '/equipe', 'Convidar', 'shield'],
+  whatsapp: ['Receba pedidos pelo WhatsApp', 'Localizações enviadas pelos clientes viram entregas sozinhas.', '/configuracoes', 'Configurar', 'chat'],
+};
+
+async function loadOnboarding() {
+  const ob = await api('/api/onboarding');
+  const box = $('onboard');
+  if (ob.dismissed) { box.hidden = true; return; }
+  const req = ob.steps.filter((s) => !s.optional);
+  const done = req.filter((s) => s.done).length;
+  const next = req.find((s) => !s.done);
+  const ownerOnly = (s) => s.key === 'base' || s.key === 'whatsapp' || s.key === 'team';
+  const item = (s) => {
+    const [title, text, href, cta, ic] = STEPS[s.key];
+    const cur = s === next;
+    const blocked = ownerOnly(s) && !Shell.isOwner && !s.done;
+    const expanded = cur || s.optional; // só o próximo passo (e os opcionais) mostram detalhes
+    const titleHtml = !s.done && !expanded ? `<a href="${href}">${title}</a>` : title;
+    return `<li class="ob-step ${s.done ? 'done' : ''} ${cur ? 'current' : ''}">
+      <span class="ob-check" aria-hidden="true">${s.done ? icon('check') : icon(ic)}</span>
+      <div class="grow">
+        <div class="ob-title">${titleHtml}${s.optional ? ' <span class="chip">opcional</span>' : ''}<span class="sr-only">${s.done ? ' (concluído)' : ''}</span></div>
+        ${s.done || !expanded ? '' : `<div class="muted ob-text">${text}${blocked ? ' <b>Só o dono da conta pode fazer isso.</b>' : ''}</div>`}
+      </div>
+      ${s.done || blocked || !expanded ? '' : `<a href="${href}" class="btn small ${cur ? 'primary' : ''}">${cta}</a>`}
+    </li>`;
+  };
+  box.innerHTML = ob.complete
+    ? `<div class="panel-head"><h2 id="onboardTitle">🎉 Tudo pronto!</h2><button type="button" class="small ghost" data-dismiss>Fechar</button></div>
+       <p class="panel-sub" style="margin:0">Sua operação já está rodando: entregas lançadas, rota gerada e o entregador usando o link.
+       ${ob.steps.some((s) => s.optional && !s.done) ? 'Ainda dá para:' : ''}</p>
+       <ul class="ob-list">${ob.steps.filter((s) => s.optional && !s.done).map(item).join('')}</ul>`
+    : `<div class="panel-head"><h2 id="onboardTitle">Primeiros passos</h2>
+         <button type="button" class="small ghost" data-dismiss title="Você pode reabrir em Configurações">Ocultar guia</button></div>
+       <p class="panel-sub">Faltam ${plural(req.length - done, 'passo', 'passos')} para sua primeira entrega com rota.</p>
+       <div class="ob-progress" role="progressbar" aria-label="Progresso" aria-valuemin="0" aria-valuemax="${req.length}" aria-valuenow="${done}">
+         <span style="width:${(done / req.length) * 100}%"></span></div>
+       <div class="muted ob-count">${done} de ${req.length} concluídos</div>
+       <ol class="ob-list">${req.map(item).join('')}</ol>
+       <details class="ob-more"><summary>Mais opções</summary><ul class="ob-list">${ob.steps.filter((s) => s.optional).map(item).join('')}</ul></details>`;
+  box.hidden = false;
+}
+
+$('onboard').addEventListener('click', async (e) => {
+  if (!e.target.closest('[data-dismiss]')) return;
+  $('onboard').hidden = true;
+  await api('/api/onboarding', { method: 'PUT', body: { dismissed: true } }).catch(() => {});
+  toast('Guia ocultado. Dá para reabrir em Configurações.');
+});
+
 (async () => {
   me = await Shell.boot('inicio');
+  loadOnboarding().catch(() => {});
   const h = Number(new Intl.DateTimeFormat('pt-BR', { hour: 'numeric', hour12: false, timeZone: me.timezone }).format(new Date()));
   $('hello').textContent = `${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}, ${me.user.name.split(' ')[0]}`;
   await Promise.all([loadToday(), loadPeriod()]).catch((err) => toast(err.message, 'error'));
