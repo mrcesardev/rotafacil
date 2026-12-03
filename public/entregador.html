@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f7b5f">
+  <title>Entregador · RotaFácil</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <nav id="nav" class="nav" aria-label="Menu principal"></nav>
+    <main class="main">
+      <header class="pagebar" id="pagebar">
+        <h1><a href="/entregadores" class="crumb">Entregadores</a> <span class="crumb-sep">/</span> <span id="title">…</span></h1>
+        <div class="actions" id="headActions"></div>
+      </header>
+
+      <div class="page">
+        <section class="panel profile" id="profile"></section>
+
+        <div class="section-title">Hoje <span id="todayLabel" style="text-transform:none;letter-spacing:0;font-weight:500"></span></div>
+        <section class="panel" id="today"></section>
+
+        <div class="section-title">Desempenho
+          <div class="seg" id="period" role="group" aria-label="Período" style="text-transform:none;letter-spacing:0;font-weight:500">
+            <button type="button" data-p="7">7 dias</button>
+            <button type="button" data-p="30" class="active">30 dias</button>
+            <button type="button" data-p="month">Este mês</button>
+            <button type="button" data-p="90">90 dias</button>
+          </div>
+        </div>
+        <p class="page-sub" id="periodLabel"></p>
+        <div class="stats" id="stats"></div>
+
+        <div class="grid cols-2" style="margin-top:1rem">
+          <section class="panel">
+            <div class="panel-head"><h2>Entregas por dia</h2></div>
+            <p class="panel-sub">Entregues, não entregues e pendentes em cada dia.</p>
+            <div id="chDaily"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>Pontualidade</h2></div>
+            <p class="panel-sub">% das entregas feitas até 15 min depois da previsão. A linha cinza é a média da equipe no período.</p>
+            <div id="chOnTime"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>Quilômetros por dia</h2></div>
+            <p class="panel-sub">Planejados na rota. Passe o mouse para ver o estimado pelo GPS.</p>
+            <div id="chKm"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>Comparado com a equipe</h2></div>
+            <p class="panel-sub">Posição entre os entregadores que rodaram no período.</p>
+            <div id="rank" class="viz"></div>
+          </section>
+        </div>
+
+        <section class="panel flush" style="margin-top:1rem">
+          <div class="panel-head" style="padding:1rem 1.1rem .2rem"><h2>Dia a dia</h2>
+            <button type="button" class="small" id="csv"><i data-icon="download"></i> Planilha (CSV)</button></div>
+          <div class="table-wrap">
+            <table class="data-table stack" id="daily">
+              <thead><tr><th>Dia</th><th class="num">Entregas</th><th class="num">Entregues</th><th class="num">Não entregues</th>
+                <th class="num">Km planejados</th><th class="num">Km GPS</th><th class="num">No horário</th><th class="num">Atraso médio</th><th class="num">Longe do pino</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <script src="/common.js"></script>
+  <script src="/shell.js"></script>
+  <script src="/charts.js"></script>
+  <script src="/driver-detail.js"></script>
+</body>
+</html>

@@ -20,7 +20,7 @@ async function load() {
     <article class="dcard">
       <div class="top">
         <span class="avatar" style="background:${COLORS[i % COLORS.length]}">${esc(initials(d.name))}</span>
-        <div style="flex:1;min-width:0"><div class="nm">${esc(d.name)}</div>
+        <div style="flex:1;min-width:0"><a class="dcard-link" href="/entregador?id=${d.id}"><div class="nm">${esc(d.name)}</div></a>
           <div class="muted">${esc(fmtPhone(d.phone) || 'Sem WhatsApp')}</div></div>
       </div>
       <div class="muted" style="font-size:.82rem">${icon('pin')} ${start}</div>
@@ -30,6 +30,7 @@ async function load() {
         <div><b>${pct(s?.on_time_rate)}</b><span>no horário</span></div>
       </div>
       <div class="acts">
+        <a class="btn small primary" href="/entregador?id=${d.id}">${icon('chart')} Desempenho</a>
         <button type="button" class="small" data-edit="${d.id}">${icon('edit')} Editar</button>
         ${d.phone ? `<a class="btn small" href="https://wa.me/${waPhone(d.phone)}" target="_blank" rel="noopener">${icon('chat')} WhatsApp</a>` : ''}
         <span class="spacer"></span>

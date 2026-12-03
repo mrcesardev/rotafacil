@@ -84,7 +84,7 @@ function render() {
   const tbody = $('drivers').querySelector('tbody');
   tbody.innerHTML = data.drivers.length ? data.drivers.map((d) => `
     <tr data-driver="${d.driver_id}" class="${d.driver_id === selected ? 'sel' : ''}" tabindex="0">
-      <td>${esc(d.name)}${d.archived ? ' <span class="chip">removido</span>' : ''}</td>
+      <td><a href="/entregador?id=${d.driver_id}" title="Ver desempenho de ${esc(d.name)}">${esc(d.name)}</a>${d.archived ? ' <span class="chip">removido</span>' : ''}</td>
       <td class="num">${d.days}</td><td class="num">${d.deliveries}</td><td class="num">${d.delivered}</td>
       <td class="num">${d.failed}</td><td class="num">${pct(d.success_rate)}</td><td class="num">${nf1.format(d.km_planned)}</td>
       <td class="num">${nf1.format(d.km_gps)} <span class="muted">(${pct(d.gps_coverage)})</span></td>

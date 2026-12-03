@@ -144,7 +144,7 @@ async function loadPeriod() {
   Charts.barsH($('chDrivers'), {
     title: 'Entregas por entregador', catHead: 'Entregador', valueHead: 'Entregas',
     rows: cur.drivers.map((d) => ({
-      label: d.name, value: d.deliveries,
+      label: d.name, value: d.deliveries, href: `/entregador?id=${d.driver_id}`,
       tip: `<div class="r"><span>Entregues</span><b>${d.delivered}</b></div><div class="r"><span>Sucesso</span><b>${pct(d.success_rate)}</b></div>`
         + `<div class="r"><span>No horário</span><b>${pct(d.on_time_rate)}</b></div><div class="r"><span>Km planejados</span><b>${nf1.format(d.km_planned)}</b></div>`,
     })),

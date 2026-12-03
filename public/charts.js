@@ -6,13 +6,22 @@ const Charts = (() => {
   const NS = 'http://www.w3.org/2000/svg';
   const nf = new Intl.NumberFormat('pt-BR');
 
-  function niceMax(v, ticks = 4) {
-    if (!(v > 0)) return ticks;
-    const raw = v / ticks;
-    const mag = 10 ** Math.floor(Math.log10(raw));
-    const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
-    return step * ticks;
+  /** Escala "redonda": escolhe 3, 4 ou 5 divisões e o passo 1/2/2,5/5×10ⁿ que dá o menor máximo.
+      Com integer, evita passos quebrados (2,5) para contagens. */
+  function niceScale(v, integer = false) {
+    if (!(v > 0)) return { max: 4, ticks: 4 };
+    let best = null;
+    for (const ticks of [4, 5, 3]) {
+      const raw = v / ticks;
+      const mag = 10 ** Math.floor(Math.log10(raw));
+      const steps = (integer ? [1, 2, 5, 10] : [1, 2, 2.5, 5, 10]).map((m) => m * mag).filter((st) => !integer || st >= 1);
+      const step = steps.find((st) => st >= raw) || Math.max(1, Math.ceil(raw));
+      const max = step * ticks;
+      if (!best || max < best.max) best = { max, ticks };
+    }
+    return best;
   }
+  const niceMax = (v) => niceScale(v).max;
   const r1 = (x) => Math.round(x * 10) / 10;
 
   /** Retângulo com a ponta de cima arredondada e a base reta. */
@@ -75,11 +84,11 @@ const Charts = (() => {
       <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
   }
 
-  function axisY(svg, { left, right, top, h, max, fmt, w }) {
+  function axisY(svg, { left, right, top, h, max, fmt, w, ticks = 4 }) {
     let g = '';
-    for (let i = 0; i <= 4; i++) {
-      const v = (max / 4) * i;
-      const y = top + h - (h * i) / 4;
+    for (let i = 0; i <= ticks; i++) {
+      const v = (max / ticks) * i;
+      const y = top + h - (h * i) / ticks;
       g += `<line x1="${left}" x2="${w - right}" y1="${y}" y2="${y}" stroke="var(${i ? '--grid' : '--axis'})" stroke-width="1" shape-rendering="crispEdges"/>`;
       g += `<text x="${left - 6}" y="${y + 3.5}" text-anchor="end">${esc(fmt(v))}</text>`;
     }
@@ -121,11 +130,12 @@ const Charts = (() => {
       const m = { left: 36, right: 6, top: 10, bottom: 22 };
       const pw = W - m.left - m.right;
       const ph = H - m.top - m.bottom;
-      const max = niceMax(Math.max(...totals));
+      const sc = niceScale(Math.max(...totals), opts.integer !== false && totals.every(Number.isInteger));
+      const max = sc.max;
       const band = pw / categories.length;
       const bw = Math.max(3, Math.min(24, band * 0.62));
       const svg = newSvg(W, H, opts.title || 'Gráfico de colunas');
-      axisY(svg, { left: m.left, right: m.right, top: m.top, h: ph, max, fmt: yFmt, w: W });
+      axisY(svg, { left: m.left, right: m.right, top: m.top, h: ph, max, fmt: yFmt, w: W, ticks: sc.ticks });
       const showX = xLabels(categories.length, pw);
       let g = '';
       categories.forEach((c, i) => {
@@ -162,7 +172,8 @@ const Charts = (() => {
         showTip(el, cx, top + (el.querySelector('.legend')?.offsetHeight || 0),
           `<div class="t">${esc((opts.tipTitle || catLabel)(categories[i]))}</div>`
           + [...series].reverse().map((s) => `<div class="r"><span><i style="background:${s.color}"></i>${esc(s.label)}</span><b>${esc(yFmt(rows[i][s.key] || 0))}</b></div>`).join('')
-          + (series.length > 1 ? `<div class="r"><span>Total</span><b>${esc(yFmt(totals[i]))}</b></div>` : ''));
+          + (series.length > 1 ? `<div class="r"><span>Total</span><b>${esc(yFmt(totals[i]))}</b></div>` : '')
+          + (opts.tipExtra ? opts.tipExtra(i) : ''));
       });
       svg.addEventListener('mouseleave', () => hideTip(el));
     });
@@ -207,6 +218,12 @@ const Charts = (() => {
         } else {
           g += `<circle cx="${xAt(run[0])}" cy="${yAt(values[run[0]])}" r="4" fill="${color}" stroke="var(--panel)" stroke-width="2"/>`;
         }
+      }
+      // linha de referência (ex.: média da equipe)
+      if (opts.ref != null) {
+        const ry = yAt(opts.ref);
+        g += `<line x1="${m.left}" x2="${W - m.right}" y1="${ry}" y2="${ry}" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="0" opacity=".55"/>`
+          + `<text x="${m.left + 4}" y="${ry - 5}" text-anchor="start">${esc(opts.refLabel || '')} ${esc(yFmt(opts.ref))}</text>`;
       }
       // ponto final rotulado
       const lastI = values.map((v, i) => (v == null ? -1 : i)).filter((i) => i >= 0).pop();
@@ -271,6 +288,14 @@ const Charts = (() => {
       svg.insertAdjacentHTML('beforeend', g);
       el.appendChild(svg);
       el.insertAdjacentHTML('beforeend', table([opts.catHead || '', opts.valueHead || 'Valor'], rows.map((r) => [r.label, fmt(r.value)])));
+      if (rows.some((r) => r.href)) {
+        svg.style.cursor = 'pointer';
+        svg.addEventListener('click', (e) => {
+          const col = e.target.closest('g.col');
+          const r = col && rows[Number(col.dataset.i)];
+          if (r?.href) location.href = r.href;
+        });
+      }
       if (rows.some((r) => r.tip)) {
         svg.addEventListener('mousemove', (e) => {
           const col = e.target.closest('g.col');

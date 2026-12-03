@@ -636,3 +636,27 @@ details.table-view .table-wrap { max-height: 240px; overflow: auto; }
 .empty-state { text-align: center; padding: 2.5rem 1rem; color: var(--muted); }
 .empty-state .ico { width: 2.2rem; height: 2.2rem; color: var(--border-strong); margin-bottom: .4rem; }
 .data-table td.cell-main { font-weight: 600; }
+
+/* ---------- página do entregador (painel) ---------- */
+.crumb { color: var(--muted); text-decoration: none; font-weight: 500; }
+.crumb:hover { color: var(--text); text-decoration: underline; }
+.crumb-sep { color: var(--border-strong); font-weight: 400; margin: 0 .15rem; }
+@media (max-width: 600px) { .crumb, .crumb-sep { display: none; } }
+.profile { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.profile .avatar { width: 56px; height: 56px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 1.2rem; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.profile .who { flex: 1; min-width: 200px; }
+.profile .who .nm { font-size: 1.25rem; font-weight: 700; }
+.profile .acts { display: flex; gap: .4rem; flex-wrap: wrap; }
+.today-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .8rem; align-items: center; }
+.today-grid .k { font-size: .78rem; color: var(--muted); }
+.today-grid .v { font-size: 1.25rem; font-weight: 700; }
+.today-bar { height: 10px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; margin: .8rem 0 .3rem; }
+.today-bar > i { display: block; height: 100%; }
+.rank-row { display: grid; grid-template-columns: 1fr auto; gap: .2rem .8rem; padding: .55rem 0; border-top: 1px solid var(--border); align-items: center; }
+.rank-row:first-child { border-top: 0; }
+.rank-row .pos { font-weight: 700; font-variant-numeric: tabular-nums; }
+.rank-row .track { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); }
+.rank-row .track i { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); border: 2px solid var(--panel); }
+.rank-row .track .team { background: var(--muted); width: 2px; height: 14px; border-radius: 1px; border: 0; }
+a.dcard-link { color: inherit; text-decoration: none; }
+a.dcard-link:hover .nm { text-decoration: underline; }
