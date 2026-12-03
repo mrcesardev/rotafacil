@@ -150,6 +150,8 @@ async function load() {
 }
 
 const reload = () => { st.page = 0; load(); };
+const tracked = new Set();
+const trackOnce = (n) => { if (!tracked.has(n)) { tracked.add(n); track(n); } };
 
 $('preset').addEventListener('click', (e) => {
   const b = e.target.closest('button');
@@ -173,9 +175,9 @@ $('to').addEventListener('change', () => {
 });
 $('q').addEventListener('input', () => {
   clearTimeout(timer);
-  timer = setTimeout(() => { st.q = $('q').value.trim(); reload(); }, 300);
+  timer = setTimeout(() => { st.q = $('q').value.trim(); if (st.q) trackOnce('entregas.busca'); reload(); }, 300);
 });
-$('driver').addEventListener('change', () => { st.driver = $('driver').value; reload(); });
+$('driver').addEventListener('change', () => { st.driver = $('driver').value; trackOnce('entregas.filtro_entregador'); reload(); });
 $('status').addEventListener('click', (e) => {
   const b = e.target.closest('[data-s]');
   if (!b) return;
@@ -196,6 +198,7 @@ $('rows').addEventListener('click', (e) => {
 
 $('csv').addEventListener('click', async () => {
   if (!last || !last.total) return toast('Não há entregas para exportar com esses filtros.');
+  track('entregas.csv');
   const MAX = 5000;
   const done = busy($('csv'), 'Gerando…');
   try {

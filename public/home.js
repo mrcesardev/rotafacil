@@ -220,6 +220,7 @@ async function loadOnboarding() {
 $('onboard').addEventListener('click', async (e) => {
   if (!e.target.closest('[data-dismiss]')) return;
   $('onboard').hidden = true;
+  track('guia.ocultar');
   await api('/api/onboarding', { method: 'PUT', body: { dismissed: true } }).catch(() => {});
   toast('Guia ocultado. Dá para reabrir em Configurações.');
 });

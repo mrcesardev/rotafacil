@@ -229,6 +229,7 @@ function renderDaily(cats, mineDaily) {
 }
 
 $('csv').addEventListener('click', () => {
+  track('entregador.csv');
   const rows = (cur?.daily || []).filter((r) => r.driver_id === id);
   if (!rows.length) return toast('Nada para exportar neste período.');
   const num = (x) => String(x).replace('.', ',');

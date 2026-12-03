@@ -308,7 +308,22 @@ async function purgeExpired(db) {
   return out;
 }
 
+/**
+ * Passos do guia de primeiros passos, calculados pelos dados da conta (alias "o"
+ * para organizations). Usado pelo guia no Início e pelo funil do painel admin.
+ */
+const ONBOARDING_SQL = `o.depot_lat IS NOT NULL AS base,
+  EXISTS (SELECT 1 FROM drivers WHERE org_id = o.id) AS drivers,
+  EXISTS (SELECT 1 FROM deliveries WHERE org_id = o.id) AS deliveries,
+  EXISTS (SELECT 1 FROM routes WHERE org_id = o.id AND current_plan_id IS NOT NULL) AS route,
+  EXISTS (SELECT 1 FROM events WHERE org_id = o.id AND actor_type = 'entregador') AS driver_used,
+  (SELECT count(*) FROM users WHERE org_id = o.id) > 1 AS team,
+  o.whatsapp_phone_number_id IS NOT NULL AS whatsapp`;
+const ONBOARDING_REQUIRED = ['base', 'drivers', 'deliveries', 'route', 'driver_used'];
+const ONBOARDING_OPTIONAL = ['team', 'whatsapp'];
+
 module.exports = {
+  ONBOARDING_SQL, ONBOARDING_REQUIRED, ONBOARDING_OPTIONAL,
   isValidTimeZone, todayIn, hhmmIn,
   logEvent,
   phoneDigits, findOrCreateCustomer, searchCustomers, lastPlace, savePlace, anonymizeCustomer,

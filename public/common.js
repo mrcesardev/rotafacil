@@ -94,7 +94,9 @@ function ask({ title, message = '', fields = [], ok = 'Confirmar', cancel = 'Can
       const id = `askf${i}`;
       const common = `id="${id}" name="${esc(f.name)}" placeholder="${esc(f.placeholder || '')}"${f.required ? ' required' : ''}`;
       const control = f.type === 'textarea'
-        ? `<textarea ${common} rows="3">${esc(f.value || '')}</textarea>`
+        ? `<textarea ${common} rows="${f.rows || 3}">${esc(f.value || '')}</textarea>`
+        : f.type === 'select'
+        ? `<select id="${id}" name="${esc(f.name)}">${f.options.map(([v, l]) => `<option value="${esc(v)}"${v === f.value ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`
         : `<input ${common} type="${f.type || 'text'}" value="${esc(f.value || '')}" autocomplete="off">`;
       const quick = f.quick ? `<div class="quick">${f.quick.map((q) => `<button type="button" data-quick="${id}">${esc(q)}</button>`).join('')}</div>` : '';
       return `<label for="${id}">${esc(f.label)}</label>${control}${quick}`;
@@ -123,7 +125,7 @@ function ask({ title, message = '', fields = [], ok = 'Confirmar', cancel = 'Can
     });
     dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
     dlg.showModal();
-    const first = dlg.querySelector('input, textarea');
+    const first = dlg.querySelector('input, textarea, select');
     if (first) { first.focus(); first.select?.(); } else dlg.querySelector('[type=submit]').focus();
   });
 }
@@ -205,3 +207,33 @@ async function makeMap(el) {
   }
   return { map, cfg };
 }
+
+/* ---------- telemetria própria: erros do navegador e uso do painel ----------
+   Vai só para o nosso servidor (/api/telemetry). Mensagens são limpas lá
+   (sem e-mails, telefones e coordenadas). No máximo 5 erros por página aberta. */
+const Telemetry = (() => {
+  const seen = new Set();
+  const post = (url, body) => fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    credentials: 'same-origin', keepalive: true,
+  }).catch(() => {});
+  function report(message, stack) {
+    const msg = String(message || '').slice(0, 500);
+    if (!msg || seen.has(msg) || seen.size >= 5) return;
+    seen.add(msg);
+    post('/api/telemetry/error', { message: msg, stack: String(stack || '').slice(0, 4000), page: location.pathname });
+  }
+  window.addEventListener('error', (e) => {
+    if (!e.message || e.message === 'Script error.' || /ResizeObserver loop/.test(e.message)) return;
+    if (e.filename && !e.filename.startsWith(location.origin)) return; // extensões e scripts de fora
+    report(e.message, e.error?.stack || `${e.filename}:${e.lineno}:${e.colno}`);
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    const r = e.reason;
+    if (r && r.status) return; // resposta de erro da API: o servidor já registrou o que importa
+    report(r?.message || String(r), r?.stack);
+  });
+  return { report, track: (kind, name) => post('/api/telemetry/usage', { kind, name }) };
+})();
+/** Registra o uso de uma função do painel (só o nome, ex.: 'entregas.csv'). */
+const track = (name) => Telemetry.track('action', name);

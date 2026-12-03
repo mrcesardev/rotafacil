@@ -214,6 +214,7 @@ $('drivers').addEventListener('keydown', (e) => { if (e.key === 'Enter') selectR
 
 // planilha dia a dia (abre no Excel / Google Planilhas)
 $('csv').addEventListener('click', () => {
+  track('relatorios.csv');
   if (!data?.daily.length) return toast('Nada para exportar neste período.');
   const names = new Map(data.drivers.map((d) => [d.driver_id, d.name]));
   const num = (x) => String(x).replace('.', ',');

@@ -158,6 +158,8 @@ Cada `git push` na branch principal publica as páginas de novo na Vercel. A API
 Configure o webhook da Meta direto na VPS: `https://api.suaempresa.com.br/webhooks/whatsapp`.
 As variáveis `WHATSAPP_VERIFY_TOKEN` e `WHATSAPP_APP_SECRET` vão no `.env` da VPS. Os outros passos estão no README.
 
+Para o painel de administração (`/admin`), coloque também `ADMIN_EMAILS=seu@email.com` no `.env` da VPS (veja "Coleta de dados e painel admin" no README).
+
 ## 7. Rotina de manutenção
 
 Na VPS, dentro de `/opt/rotafacil` (o atalho `dc` evita repetir o nome do arquivo):

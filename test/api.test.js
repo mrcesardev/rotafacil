@@ -480,3 +480,56 @@ test('primeiros passos: progresso vem dos dados e o guia pode ser ocultado', asy
   // a empresa principal (com rota e entregador usando o link) não é afetada
   assert.strictEqual((await call('/api/onboarding')).data.dismissed, false);
 });
+
+test('telemetria: erros agrupados e sem dados pessoais, uso, sugestões e painel admin', async () => {
+  const T = require('../src/telemetry');
+  // erro do navegador sem login (página do entregador): mensagem limpa, path sem token
+  const e1 = { message: 'TypeError: falhou para ana@x.com tel 11 98888-7777 em -23.55123,-46.63321', stack: 'at f (http://h/driver.js:10:5)', page: '/e/AbCdEf123456?x=1' };
+  assert.strictEqual((await call('/api/telemetry/error', { method: 'POST', body: e1, ...anon })).status, 204);
+  assert.strictEqual((await call('/api/telemetry/error', { method: 'POST', body: { ...e1, stack: 'at f (http://h/driver.js:99:1)' }, ...anon })).status, 204);
+  let rows = await db.many("SELECT * FROM app_errors WHERE source = 'navegador' AND path = '/e/:token'");
+  assert.strictEqual(rows.length, 1, 'mesmo erro (linha diferente) agrupado');
+  assert.strictEqual(rows[0].count, 2);
+  assert.ok(!/ana@x|98888|23\.55/.test(rows[0].message), rows[0].message);
+  // erro do servidor registrado pela função usada no middleware
+  await T.recordError(db, { source: 'servidor', message: 'boom 123', stack: 'Error: boom\n    at x (/app/src/server.js:1:1)', path: '/api/deliveries/55', method: 'PUT' });
+  rows = await db.many("SELECT path FROM app_errors WHERE source = 'servidor'");
+  assert.deepStrictEqual(rows.map((r) => r.path), ['/api/deliveries/:id']);
+
+  // uso e sugestões exigem login
+  assert.strictEqual((await call('/api/telemetry/usage', { method: 'POST', body: { kind: 'page', name: 'inicio' }, ...anon })).status, 401);
+  assert.strictEqual((await call('/api/telemetry/usage', { method: 'POST', body: { kind: 'page', name: 'inicio' } })).status, 204);
+  assert.strictEqual((await call('/api/telemetry/usage', { method: 'POST', body: { kind: 'action', name: 'Nome Livre <b>' } })).status, 400);
+  assert.strictEqual((await call('/api/feedback', { method: 'POST', body: { kind: 'problema', message: '  ' } })).status, 400);
+  assert.strictEqual((await call('/api/feedback', { method: 'POST', body: { kind: 'problema', message: 'O mapa demora', page: '/operacao' } })).status, 201);
+
+  // painel admin: só para ADMIN_EMAILS
+  delete process.env.ADMIN_EMAILS;
+  assert.strictEqual((await call('/api/admin/overview')).status, 403);
+  assert.strictEqual((await call('/api/me')).data.user.is_admin, false);
+  process.env.ADMIN_EMAILS = 'outra@pessoa.com, A@B.com';
+  try {
+    assert.strictEqual((await call('/api/me')).data.user.is_admin, true);
+    const ov = (await call('/api/admin/overview?days=7')).data;
+    assert.strictEqual(ov.daily.length, 7);
+    assert.ok(ov.totals.accounts >= 2 && ov.totals.open_errors >= 2 && ov.totals.unread_feedback >= 1);
+    assert.strictEqual(ov.funnel[0].key, 'signup');
+    assert.ok(ov.pages.some((p) => p.name === 'inicio'));
+    const acc = (await call('/api/admin/accounts')).data;
+    assert.ok(acc.find((a) => a.owner_email === 'a@b.com').steps >= 3);
+    const errs = (await call('/api/admin/errors')).data;
+    const id = errs.find((x) => x.source === 'navegador').id;
+    assert.strictEqual((await call(`/api/admin/errors/${id}`, { method: 'PUT', body: { resolved: true } })).status, 200);
+    assert.ok((await call('/api/admin/errors?status=resolved')).data.some((x) => x.id === id));
+    // voltou a acontecer: reabre sozinho
+    await call('/api/telemetry/error', { method: 'POST', body: e1, ...anon });
+    assert.ok((await call('/api/admin/errors')).data.some((x) => x.id === id));
+    const fb = (await call('/api/admin/feedback')).data;
+    assert.strictEqual(fb[0].message, 'O mapa demora');
+    assert.strictEqual((await call(`/api/admin/feedback/${fb[0].id}`, { method: 'PUT', body: { read: true } })).status, 200);
+  } finally {
+    delete process.env.ADMIN_EMAILS;
+  }
+  const purged = await T.purge(db);
+  assert.deepStrictEqual(Object.keys(purged), ['usage', 'errors']);
+});

@@ -21,7 +21,6 @@ const Charts = (() => {
     }
     return best;
   }
-  const niceMax = (v) => niceScale(v).max;
   const r1 = (x) => Math.round(x * 10) / 10;
 
   /** Retângulo com a ponta de cima arredondada e a base reta. */
@@ -198,12 +197,14 @@ const Charts = (() => {
       const m = { left: 40, right: 10, top: 12, bottom: 22 };
       const pw = W - m.left - m.right;
       const ph = H - m.top - m.bottom;
-      const max = opts.yMax || niceMax(Math.max(...values.filter((v) => v != null)));
+      const present = values.filter((v) => v != null);
+      const sc = opts.yMax ? { max: opts.yMax, ticks: 4 } : niceScale(Math.max(...present), present.every(Number.isInteger));
+      const max = sc.max;
       const n = categories.length;
       const xAt = (i) => m.left + (n === 1 ? pw / 2 : (pw * i) / (n - 1));
       const yAt = (v) => m.top + ph - (v / max) * ph;
       const svg = newSvg(W, H, opts.title || opts.label || 'Gráfico de linha');
-      axisY(svg, { left: m.left, right: m.right, top: m.top, h: ph, max, fmt: yFmt, w: W });
+      axisY(svg, { left: m.left, right: m.right, top: m.top, h: ph, max, ticks: sc.ticks, fmt: yFmt, w: W });
       // segmentos contínuos (null quebra a linha)
       const runs = [];
       let cur = [];

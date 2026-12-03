@@ -21,6 +21,10 @@ O painel tem um **menu lateral**, com uma página para cada função:
 | **Equipe** | `/equipe` | Quem acessa o painel (dono / operador) |
 | **Configurações** | `/configuracoes` | Base padrão, horário, tempo por entrega, fuso, LGPD e WhatsApp |
 
+| **Painel admin** | `/admin` | Só para a administração do RotaFácil (e-mails em `ADMIN_EMAILS`): contas, funil de ativação, uso, erros e sugestões. Veja [Coleta de dados e painel admin](#coleta-de-dados-e-painel-admin) |
+
+No menu há também **Enviar sugestão**, para o usuário mandar uma ideia, um problema ou um elogio.
+
 O login fica em `/entrar`. Quem abre uma página sem estar logado é levado para lá e volta para a mesma página depois.
 
 ## Como funciona
@@ -214,6 +218,27 @@ Com a **WhatsApp Cloud API**, as localizações chegam sozinhas como entregas do
 As mensagens do tipo **localização** viram entregas com o nome do contato. Mensagens de texto com link
 também são aproveitadas. Bibliotecas não oficiais (Baileys etc.) não são usadas porque o número pode ser banido.
 
+## Coleta de dados e painel admin
+
+O próprio sistema coleta o necessário para melhorar o produto. **Nada vai para serviços de terceiros**, e nada sobre os clientes finais (destinatários) é guardado.
+
+| O quê | Como | Guardado por |
+|---|---|---|
+| **Erros do servidor** | Toda resposta 500 e promessa rejeitada sem tratamento | 90 dias depois da última vez |
+| **Erros do navegador** | `window.onerror` e `unhandledrejection` em todas as páginas, inclusive a do entregador e a do cliente (no máximo 5 por página aberta, limite por IP) | 90 dias depois da última vez |
+| **Uso do painel** | Página aberta (`inicio`, `entregas`…) e algumas ações (`entregas.csv`, `entregas.busca`, `guia.ocultar`…) — só o nome, a conta e o usuário | 180 dias |
+| **Sugestões** | Botão "Enviar sugestão" no menu | até apagar |
+
+- Erros iguais são **agrupados** (mesma mensagem e mesmo local no código): o painel mostra quantas vezes aconteceu, em quantas contas, primeira e última vez. Um erro marcado como resolvido que volta a acontecer é **reaberto sozinho**.
+- Antes de gravar, mensagens e stacks passam por uma limpeza que troca e-mails, telefones, coordenadas e tokens por marcadores (`[email]`, `[número]`, `[coord]`, `[token]`). Caminhos perdem ids e tokens (`/api/deliveries/:id`, `/e/:token`).
+- As ações do negócio (entrega criada, rota gerada, entrega marcada pelo entregador…) já ficavam na tabela `events` e também alimentam o painel.
+
+**Painel admin (`/admin`)**: defina `ADMIN_EMAILS=voce@exemplo.com` (vários separados por vírgula). Quem entra com um desses e-mails vê o item **Painel admin** no menu, com:
+- **Visão geral**: contas, ativas em 7 dias e no período, entregas lançadas, erros abertos, sugestões novas; gráficos de contas ativas e novas por dia, entregas por dia, **funil de ativação** (contas criadas no período que chegaram a cada passo do guia de primeiros passos), páginas e funções mais usadas.
+- **Contas**: todas as empresas com situação (ativa, configurando, parada, sem uso), progresso nos primeiros passos, usuários, entregadores, entregas, última atividade e erros abertos.
+- **Erros**: agrupados, com detalhes e stack; marcar como resolvido/reabrir.
+- **Sugestões**: com conta, usuário e e-mail para responder; marcar como lida.
+
 ## Estrutura
 
 ```
@@ -227,6 +252,8 @@ src/
   auth.js              senhas, sessões (hash) e papéis (dono/operador)
   location.js          leitura de links/coordenadas/endereços do WhatsApp
   recipient.js         área pública do destinatário (marcar local e acompanhar)
+  telemetry.js         coleta própria: erros, uso do painel e sugestões (com limpeza de dados pessoais)
+  admin.js             painel de administração do SaaS (ADMIN_EMAILS)
   routing/matrix.js    matriz de tempos/distâncias (OSRM ou estimativa)
   routing/heuristic.js otimizador embutido da ordem das paradas (inserção + 2-opt/or-opt)
   routing/optimizer.js escolhe VROOM ou embutido, calcula horários

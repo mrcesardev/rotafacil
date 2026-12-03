@@ -32,26 +32,31 @@ const Shell = {
       throw e;
     }
     this.render(active);
+    Telemetry.track('page', active);
     return this.me;
   },
   get isOwner() { return this.me?.user?.role === 'dono'; },
   render(active) {
     const me = this.me;
     const nav = document.getElementById('nav');
+    const groups = me.user.is_admin
+      ? [...NAV, { group: 'Administração', items: [{ key: 'admin', href: '/admin', label: 'Painel admin', icon: 'eye' }] }]
+      : NAV;
     nav.innerHTML = `
       <div class="nav-brand"><a href="/" class="brand"><span class="brand-mark">${icon('route')}</span>RotaFácil</a>
         <button type="button" class="icon ghost nav-close" aria-label="Fechar menu">${icon('x')}</button></div>
       <div class="nav-org" title="${esc(me.name)}">${esc(me.name)}</div>
       <div class="nav-scroll">
-        ${NAV.map((g) => `<div class="nav-group">${esc(g.group)}</div>
+        ${groups.map((g) => `<div class="nav-group">${esc(g.group)}</div>
           ${g.items.map((i) => `<a href="${i.href}" class="nav-item ${i.key === active ? 'active' : ''}" ${i.key === active ? 'aria-current="page"' : ''}>${icon(i.icon)}<span>${esc(i.label)}</span></a>`).join('')}`).join('')}
       </div>
+      <button type="button" class="nav-item nav-feedback" id="navFeedback">${icon('chat')}<span>Enviar sugestão</span></button>
       <div class="nav-user">
         <span class="avatar-sm">${esc(initials(me.user.name))}</span>
         <div class="grow"><div class="nm">${esc(me.user.name)}</div><div class="muted">${me.user.role === 'dono' ? 'Dono' : 'Operador'}</div></div>
         <button type="button" class="icon ghost" id="navLogout" aria-label="Sair" title="Sair">${icon('logout')}</button>
       </div>`;
-    const cur = NAV.flatMap((g) => g.items).find((i) => i.key === active);
+    const cur = groups.flatMap((g) => g.items).find((i) => i.key === active);
     const bar = document.getElementById('pagebar');
     if (bar) {
       bar.insertAdjacentHTML('afterbegin', `<button type="button" class="icon ghost nav-open" aria-label="Abrir menu">${icon('menu')}</button>`);
@@ -64,6 +69,10 @@ const Shell = {
       else if (e.target.closest('.nav-close') || e.target.classList.contains('nav-scrim')) shell.classList.remove('nav-shown');
     });
     if (!shell.querySelector('.nav-scrim')) shell.insertAdjacentHTML('beforeend', '<div class="nav-scrim"></div>');
+    document.getElementById('navFeedback').addEventListener('click', () => {
+      shell.classList.remove('nav-shown');
+      sendFeedback();
+    });
     document.getElementById('navLogout').addEventListener('click', async () => {
       if (!await confirmDialog('Sair da conta?', 'Você vai precisar entrar de novo com e-mail e senha.', 'Sair')) return;
       await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
@@ -71,6 +80,24 @@ const Shell = {
     });
   },
 };
+
+/** Sugestão, problema ou elogio: vai para o painel de administração do RotaFácil. */
+async function sendFeedback() {
+  const r = await ask({
+    title: 'Enviar sugestão',
+    message: 'Conte o que podemos melhorar, um problema que encontrou ou algo de que gostou. A equipe do RotaFácil lê todas as mensagens.',
+    fields: [
+      { name: 'kind', label: 'Tipo', type: 'select', value: 'sugestao', options: [['sugestao', '💡 Sugestão'], ['problema', '🐞 Problema'], ['elogio', '👏 Elogio']] },
+      { name: 'message', label: 'Mensagem', type: 'textarea', rows: 5, required: true, placeholder: 'Ex.: seria ótimo poder…' },
+    ],
+    ok: 'Enviar',
+  });
+  if (!r) return;
+  try {
+    await api('/api/feedback', { method: 'POST', body: { ...r, page: location.pathname } });
+    toast('Obrigado! Sua mensagem foi enviada.', 'success');
+  } catch (e) { toast(e.message, 'error'); }
+}
 
 /* utilitários de data compartilhados pelas páginas do painel */
 const brDate = (iso) => String(iso).split('-').reverse().join('/');

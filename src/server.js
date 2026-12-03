@@ -7,6 +7,8 @@ const auth = require('./auth');
 const { resolveLocation, splitBulk } = require('./location');
 const { planDriverRoute, PlanError } = require('./planning');
 const recipient = require('./recipient');
+const telemetry = require('./telemetry');
+const admin = require('./admin');
 const { driverReport, farFromPin, reviewPin, ReviewError } = require('./reports');
 const D = require('./domain');
 
@@ -88,6 +90,8 @@ function createApp({ db }) {
 
   app.use(express.json({ limit: '1mb' }));
   recipient.register(app, db, { wrap });
+  telemetry.register(app, db, { wrap, requireAuth });
+  admin.register(app, db, { wrap, requireAuth });
 
   // ---------- Autenticação e equipe ----------
   const sendSession = async (res, userId) => {
@@ -151,24 +155,17 @@ function createApp({ db }) {
     whatsapp_phone_number_id: o.whatsapp_phone_number_id,
   });
 
-  app.get('/api/me', requireAuth, (req, res) => res.json({ ...publicOrg(req.org), user: req.user }));
+  app.get('/api/me', requireAuth, (req, res) => res.json({ ...publicOrg(req.org), user: { ...req.user, is_admin: admin.isAdmin(req.user) } }));
 
   // guia de primeiros passos: cada passo é concluído pelos próprios dados da conta
   app.get('/api/onboarding', requireAuth, wrap(async (req, res) => {
     const r = await db.one(
-      `SELECT o.depot_lat IS NOT NULL AS base,
-              o.whatsapp_phone_number_id IS NOT NULL AS whatsapp,
-              o.onboarding_dismissed_at IS NOT NULL AS dismissed,
-              EXISTS (SELECT 1 FROM drivers WHERE org_id = o.id) AS drivers,
-              EXISTS (SELECT 1 FROM deliveries WHERE org_id = o.id) AS deliveries,
-              EXISTS (SELECT 1 FROM routes WHERE org_id = o.id AND current_plan_id IS NOT NULL) AS route,
-              EXISTS (SELECT 1 FROM events WHERE org_id = o.id AND actor_type = 'entregador') AS driver_used,
-              (SELECT count(*) FROM users WHERE org_id = o.id) > 1 AS team
+      `SELECT ${D.ONBOARDING_SQL}, o.onboarding_dismissed_at IS NOT NULL AS dismissed
        FROM organizations o WHERE o.id = $1`,
       [req.org.id],
     );
-    const steps = ['base', 'drivers', 'deliveries', 'route', 'driver_used', 'team', 'whatsapp']
-      .map((key) => ({ key, done: r[key], optional: key === 'team' || key === 'whatsapp' }));
+    const steps = [...D.ONBOARDING_REQUIRED, ...D.ONBOARDING_OPTIONAL]
+      .map((key) => ({ key, done: r[key], optional: D.ONBOARDING_OPTIONAL.includes(key) }));
     const required = steps.filter((s) => !s.optional);
     res.json({ dismissed: r.dismissed, complete: required.every((s) => s.done), steps });
   }));
@@ -675,6 +672,10 @@ function createApp({ db }) {
   app.use((err, req, res, _next) => {
     if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
     console.error(err);
+    telemetry.recordError(db, {
+      source: 'servidor', message: err.message, stack: err.stack, path: req.route?.path || req.path,
+      method: req.method, orgId: req.org?.id, userAgent: req.headers['user-agent'],
+    });
     if (!res.headersSent) res.status(500).json({ error: 'Erro interno.' });
   });
   return app;
@@ -684,11 +685,16 @@ async function main() {
   const db = createDb();
   await migrate(db);
   const purge = () => D.purgeExpired(db)
+    .then(async (r) => ({ ...r, ...(await telemetry.purge(db)) }))
     .then((r) => console.log('[lgpd] limpeza de dados vencidos:', JSON.stringify(r)))
     .catch((e) => console.error('[lgpd] falha na limpeza:', e.message));
   await purge();
   setInterval(purge, 6 * 3600 * 1000).unref();
   const port = Number(process.env.PORT || 3000);
+  process.on('unhandledRejection', (e) => {
+    console.error('[unhandledRejection]', e);
+    telemetry.recordError(db, { source: 'servidor', message: e?.message || String(e), stack: e?.stack, path: 'processo' });
+  });
   createApp({ db }).listen(port, () => console.log(`RotaFácil rodando em http://localhost:${port}`));
 }
 
