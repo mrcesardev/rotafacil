@@ -9,13 +9,14 @@
 </head>
 <body>
   <div class="reports">
-    <header class="row">
-      <h1>📊 Relatórios por entregador</h1>
-      <a href="/" class="shrink"><button type="button">← Painel</button></a>
+    <header>
+      <a href="/" class="btn icon ghost" aria-label="Voltar ao painel" title="Voltar ao painel"><i data-icon="left"></i></a>
+      <h1>Relatórios por entregador</h1>
+      <a href="/" class="btn small"><i data-icon="route"></i> Painel</a>
     </header>
 
     <div class="card filters">
-      <div class="row presets" role="group" aria-label="Período">
+      <div class="seg presets" role="group" aria-label="Período">
         <button type="button" data-preset="today">Hoje</button>
         <button type="button" data-preset="7">7 dias</button>
         <button type="button" data-preset="30">30 dias</button>
@@ -26,7 +27,7 @@
         <label class="inline">De <input type="date" id="from"></label>
         <label class="inline">Até <input type="date" id="to"></label>
         <button type="button" class="primary shrink" id="apply">Ver</button>
-        <button type="button" class="shrink" id="csv">⬇️ Planilha (CSV)</button>
+        <button type="button" class="shrink" id="csv"><i data-icon="download"></i> Planilha (CSV)</button>
       </div>
     </div>
 

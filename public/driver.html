@@ -2,7 +2,8 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f7b5f">
   <title>Minha rota · RotaFácil</title>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/styles.css">
@@ -11,10 +12,11 @@
   <div class="driver">
     <header>
       <h1 id="title">Carregando rota…</h1>
-      <p class="muted" id="summary"></p>
+      <p class="muted" id="summary" style="margin:0"></p>
+      <div class="progress hidden" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div>
     </header>
     <div id="map"></div>
-    <button type="button" id="recalc" style="width:100%;margin-top:.6rem">📍 Recalcular a partir de onde estou</button>
+    <button type="button" id="recalc"><i data-icon="locate"></i> Recalcular a partir de onde estou</button>
     <div id="stops"></div>
   </div>
   <script src="/vendor/leaflet/leaflet.js"></script>
