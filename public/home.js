@@ -100,6 +100,7 @@ async function loadPeriod() {
   const pTo = shiftDate(from, -1);
   const pFrom = shiftDate(pTo, -(n - 1));
   $('periodLabel').textContent = `${brDate(from)} a ${brDate(to)} · comparado com ${brDate(pFrom)} a ${brDate(pTo)}`;
+  $('histLink').href = `/entregas?de=${from}&ate=${to}`;
   const [cur, prev] = await Promise.all([
     api(`/api/reports/drivers?from=${from}&to=${to}`),
     api(`/api/reports/drivers?from=${pFrom}&to=${pTo}`),

@@ -4,6 +4,7 @@ const NAV = [
   { group: 'Operação', items: [
     { key: 'inicio', href: '/', label: 'Início', icon: 'grid' },
     { key: 'operacao', href: '/operacao', label: 'Operação do dia', icon: 'map' },
+    { key: 'entregas', href: '/entregas', label: 'Entregas', icon: 'inbox' },
   ] },
   { group: 'Cadastros', items: [
     { key: 'entregadores', href: '/entregadores', label: 'Entregadores', icon: 'bike' },

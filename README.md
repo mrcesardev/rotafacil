@@ -13,6 +13,7 @@ O painel tem um **menu lateral**, com uma página para cada função:
 |---|---|---|
 | **Início** | `/` | Dashboard: números de hoje, progresso das rotas, o que precisa de atenção e gráficos do período (entregas por dia, pontualidade, entregas por entregador, km planejados), com comparação ao período anterior |
 | **Operação do dia** | `/operacao` | Mapa, entregadores, novas entregas, atribuição e geração das rotas (aceita `?filtro=pending\|unassigned\|noloc\|done` e `?data=AAAA-MM-DD`) |
+| **Entregas** | `/entregas` | Histórico de todos os dias: busca por cliente, telefone, endereço ou referência; filtros de período, situação e entregador; paginação e planilha. Os filtros ficam no endereço (`?de=&ate=&q=&situacao=&entregador=`), para compartilhar |
 | **Entregadores** | `/entregadores` | Cadastro e desempenho dos últimos 30 dias |
 | ↳ desempenho | `/entregador?id=N` | Um entregador: rota de hoje, indicadores do período (vs. anterior e vs. equipe), gráficos, posição na equipe e dia a dia com planilha |
 | **Clientes** | `/clientes` | Busca, local salvo e exclusão de dados (LGPD) |

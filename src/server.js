@@ -510,6 +510,19 @@ function createApp({ db }) {
     return { from, to };
   };
 
+  // histórico de entregas (todos os dias), com busca, filtros e paginação
+  app.get('/api/deliveries/history', requireAuth, wrap(async (req, res) => {
+    const { from, to } = period(req);
+    const status = STATUSES.includes(req.query.status) ? req.query.status : null;
+    let driverId = null;
+    if (req.query.driver_id === 'none') driverId = 'none';
+    else if (/^\d+$/.test(String(req.query.driver_id || ''))) driverId = Number(req.query.driver_id);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 500);
+    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+    const r = await D.searchDeliveries(db, req.org, { from, to, q: req.query.q, status, driverId, limit, offset });
+    res.json({ from, to, limit, offset, ...r });
+  }));
+
   app.get('/api/reports/drivers', requireAuth, wrap(async (req, res) => {
     const { from, to } = period(req);
     res.json({ from, to, ...(await driverReport(db, req.org.id, from, to)) });

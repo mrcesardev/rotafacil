@@ -195,6 +195,45 @@ async function listDeliveries(db, org, date) {
   return rows.map(shapeDelivery(org.timezone));
 }
 
+/**
+ * Histórico de entregas num período, com busca (nome, telefone, endereço ou
+ * referência) e filtros de situação e entregador. Paginado; devolve também a
+ * contagem por situação do recorte sem o filtro de situação, para os chips
+ * mostrarem quanto há em cada uma.
+ */
+async function searchDeliveries(db, org, { from, to, q, status, driverId, limit = 50, offset = 0 }) {
+  const t = String(q || '').trim().slice(0, 100) || null;
+  const digits = String(t || '').replace(/\D/g, '');
+  const params = [org.id, from, to, t, digits.length >= 4 ? digits : ''];
+  let where = `d.org_id = $1 AND d.date BETWEEN $2 AND $3
+    AND ($4::text IS NULL OR c.name_key LIKE '%' || rf_name_key($4) || '%'
+         OR ($5 <> '' AND c.phone_digits LIKE '%' || $5 || '%')
+         OR d.address ILIKE '%' || $4 || '%' OR d.reference ILIKE '%' || $4 || '%')`;
+  if (driverId === 'none') where += ' AND d.driver_id IS NULL';
+  else if (driverId) { params.push(driverId); where += ` AND d.driver_id = $${params.length}`; }
+
+  const counts = await db.one(
+    `SELECT count(*)::int AS total,
+            count(*) FILTER (WHERE d.status = 'pendente')::int AS pendente,
+            count(*) FILTER (WHERE d.status = 'entregue')::int AS entregue,
+            count(*) FILTER (WHERE d.status = 'falhou')::int AS falhou
+     FROM deliveries d JOIN customers c ON c.id = d.customer_id WHERE ${where}`,
+    params,
+  );
+  const p2 = [...params];
+  let w2 = where;
+  if (status) { p2.push(status); w2 += ` AND d.status = $${p2.length}`; }
+  p2.push(limit, offset);
+  const rows = await db.many(
+    `SELECT x.*, dr.name AS driver_name FROM (${DELIVERY_SELECT} WHERE ${w2}) x
+     LEFT JOIN drivers dr ON dr.id = x.driver_id
+     ORDER BY x.date DESC, x.driver_id IS NULL, dr.name, x.driver_id, x.stop_order IS NULL, x.stop_order, x.id DESC
+     LIMIT $${p2.length - 1} OFFSET $${p2.length}`,
+    p2,
+  );
+  return { total: status ? counts[status] : counts.total, counts, deliveries: rows.map(shapeDelivery(org.timezone)) };
+}
+
 async function getDelivery(q, org, id) {
   const r = await q.one(`${DELIVERY_SELECT} WHERE d.org_id = $1 AND d.id = $2`, [org.id, id]);
   return r && shapeDelivery(org.timezone)(r);
@@ -273,6 +312,6 @@ module.exports = {
   isValidTimeZone, todayIn, hhmmIn,
   logEvent,
   phoneDigits, findOrCreateCustomer, searchCustomers, lastPlace, savePlace, anonymizeCustomer,
-  listDeliveries, getDelivery, listDrivers, listRoutes, POSITION_MAX_AGE_HOURS,
+  listDeliveries, searchDeliveries, getDelivery, listDrivers, listRoutes, POSITION_MAX_AGE_HOURS,
   purgeExpired,
 };
