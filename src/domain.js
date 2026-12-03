@@ -14,7 +14,7 @@ function isValidTimeZone(tz) {
   }
 }
 /** Dia de hoje (YYYY-MM-DD) no fuso da organização. */
-const todayIn = (tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const todayIn = (tz, at = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
 /** Hora local HH:MM de um instante, no fuso da organização. */
 const hhmmIn = (instant, tz) => (instant
   ? new Intl.DateTimeFormat('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(instant))

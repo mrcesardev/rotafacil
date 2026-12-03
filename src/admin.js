@@ -4,6 +4,7 @@
  * Acesso: e-mails listados em ADMIN_EMAILS (separados por vírgula).
  */
 const D = require('./domain');
+const billing = require('./billing');
 
 const ADMIN_TZ = () => process.env.ADMIN_TZ || 'America/Sao_Paulo';
 
@@ -30,6 +31,12 @@ async function overview(db, days) {
             (SELECT COALESCE(sum(count), 0)::int FROM app_errors WHERE last_at >= ${since}) AS error_hits,
             (SELECT count(*)::int FROM feedback WHERE read_at IS NULL) AS unread_feedback`,
   );
+  // receita mensal recorrente: assinaturas em dia ou com atraso dentro da carência
+  const P = billing.plans();
+  const subs = await db.many(`SELECT plan, subscription_status, count(*)::int AS n FROM organizations
+    WHERE NOT billing_exempt AND plan IS NOT NULL GROUP BY 1, 2`);
+  totals.mrr = subs.filter((x) => ['active', 'overdue'].includes(x.subscription_status)).reduce((a, x) => a + P[x.plan].price * x.n, 0);
+  totals.paying = subs.filter((x) => x.subscription_status === 'active').reduce((a, x) => a + x.n, 0);
   const daily = await db.many(
     `WITH d AS (SELECT generate_series(((now() AT TIME ZONE $1)::date - ($2::int - 1)), (now() AT TIME ZONE $1)::date, interval '1 day')::date AS day)
      SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
@@ -55,7 +62,8 @@ async function overview(db, days) {
 
 async function accounts(db) {
   const rows = await db.many(
-    `SELECT o.id, o.name, o.created_at, ${D.ONBOARDING_SQL},
+    `SELECT o.id, o.name, o.created_at, o.timezone, o.trial_ends_at, o.plan, o.subscription_status, o.paid_until, o.billing_exempt,
+            ${D.ONBOARDING_SQL},
             (SELECT email FROM users WHERE org_id = o.id AND role = 'dono' ORDER BY id LIMIT 1) AS owner_email,
             (SELECT count(*)::int FROM users WHERE org_id = o.id) AS users,
             (SELECT count(*)::int FROM drivers WHERE org_id = o.id AND archived_at IS NULL) AS drivers_active,
@@ -73,8 +81,13 @@ async function accounts(db) {
     const age = (now - new Date(r.created_at)) / 86400000;
     const status = idle <= 7 ? (steps < D.ONBOARDING_REQUIRED.length ? 'configurando' : 'ativa')
       : !r.last_activity ? 'sem_uso' : age < 7 ? 'configurando' : 'parada';
-    const out = { ...r, steps, steps_total: D.ONBOARDING_REQUIRED.length, status };
-    for (const k of [...D.ONBOARDING_REQUIRED, ...D.ONBOARDING_OPTIONAL]) delete out[k];
+    const b = billing.billingState(r);
+    const out = {
+      id: r.id, name: r.name, created_at: r.created_at, owner_email: r.owner_email, users: r.users, drivers_active: r.drivers_active,
+      deliveries_total: r.deliveries_total, deliveries_30d: r.deliveries_30d, last_activity: r.last_activity, open_errors: r.open_errors,
+      steps, steps_total: D.ONBOARDING_REQUIRED.length, status,
+      billing: { state: b.state, plan: r.plan, until: b.until, trial_days_left: b.trial_days_left, exempt: r.billing_exempt },
+    };
     return out;
   });
 }
@@ -88,6 +101,20 @@ function register(app, db, { wrap, requireAuth }) {
 
   app.get('/api/admin/accounts', requireAuth, requireAdmin, wrap(async (req, res) => {
     res.json(await accounts(db));
+  }));
+
+  // ajustes manuais de cobrança: estender o teste ou isentar (parceiros, contas de demonstração)
+  app.put('/api/admin/accounts/:id/billing', requireAuth, requireAdmin, wrap(async (req, res) => {
+    const id = Number(req.params.id) || 0;
+    const b = req.body || {};
+    const days = Number(b.extend_trial_days);
+    if (Number.isInteger(days) && days >= 1 && days <= 90) {
+      await db.query(`UPDATE organizations SET trial_ends_at = GREATEST(trial_ends_at, now()) + make_interval(days => $2) WHERE id = $1`, [id, days]);
+    }
+    if (typeof b.exempt === 'boolean') await db.query('UPDATE organizations SET billing_exempt = $2 WHERE id = $1', [id, b.exempt]);
+    const org = await db.one('SELECT * FROM organizations WHERE id = $1', [id]);
+    if (!org) return res.status(404).json({ error: 'Conta não encontrada.' });
+    res.json(billing.billingState(org));
   }));
 
   app.get('/api/admin/errors', requireAuth, requireAdmin, wrap(async (req, res) => {

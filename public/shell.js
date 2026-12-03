@@ -15,6 +15,7 @@ const NAV = [
   ] },
   { group: 'Conta', items: [
     { key: 'equipe', href: '/equipe', label: 'Equipe', icon: 'shield' },
+    { key: 'plano', href: '/plano', label: 'Plano e cobrança', icon: 'card' },
     { key: 'configuracoes', href: '/configuracoes', label: 'Configurações', icon: 'settings' },
   ] },
 ];
@@ -63,6 +64,8 @@ const Shell = {
       if (!bar.querySelector('h1') && cur) bar.insertAdjacentHTML('beforeend', `<h1>${esc(cur.label)}</h1>`);
     }
     document.title = `${cur ? cur.label : 'Painel'} · RotaFácil`;
+    const banner = active === 'plano' ? null : billingBanner(me.billing, this.isOwner);
+    if (bar && banner) bar.insertAdjacentHTML('afterend', banner);
     const shell = document.querySelector('.shell');
     document.addEventListener('click', (e) => {
       if (e.target.closest('.nav-open')) shell.classList.add('nav-shown');
@@ -80,6 +83,25 @@ const Shell = {
     });
   },
 };
+
+/** Faixa de aviso de cobrança: teste acabando, pagamento pendente/atrasado ou conta bloqueada. */
+function billingBanner(b, owner) {
+  if (!b || !b.enforced) return null;
+  const when = (n) => (n <= 0 ? 'hoje' : n === 1 ? 'amanhã' : `em ${n} dias`);
+  const until = b.until ? brDate(b.until) : '';
+  const msgs = {
+    teste: b.trial_days_left <= 3 && ['info', `Seu teste grátis termina ${when(b.trial_days_left)}. Escolha um plano para não interromper a operação.`, 'Ver planos'],
+    aguardando: ['info', 'Assinatura criada: falta pagar a primeira fatura.', 'Ver fatura'],
+    atrasado: ['warn', `Pagamento em atraso. A operação continua liberada até ${until}.`, 'Regularizar'],
+    cancelado: ['info', `Assinatura cancelada. O acesso continua até ${until}.`, 'Assinar de novo'],
+    bloqueado: ['bad', 'Seu teste acabou. O histórico e os relatórios continuam abertos, mas para lançar entregas e gerar rotas é preciso um plano.', 'Escolher plano'],
+  };
+  const m = msgs[b.state];
+  if (!m) return null;
+  const [kind, text, cta] = m;
+  return `<div class="billing-banner ${kind}" role="status">${icon(kind === 'info' ? 'clock' : 'alert')}<span>${esc(text)}</span>
+    ${owner ? `<a href="/plano" class="btn small ${kind === 'info' ? '' : 'primary'}">${esc(cta)}</a>` : '<span class="muted">Fale com o dono da conta.</span>'}</div>`;
+}
 
 /** Sugestão, problema ou elogio: vai para o painel de administração do RotaFácil. */
 async function sendFeedback() {

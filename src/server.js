@@ -9,6 +9,7 @@ const { planDriverRoute, PlanError } = require('./planning');
 const recipient = require('./recipient');
 const telemetry = require('./telemetry');
 const admin = require('./admin');
+const billing = require('./billing');
 const { driverReport, farFromPin, reviewPin, ReviewError } = require('./reports');
 const D = require('./domain');
 
@@ -92,6 +93,8 @@ function createApp({ db }) {
   recipient.register(app, db, { wrap });
   telemetry.register(app, db, { wrap, requireAuth });
   admin.register(app, db, { wrap, requireAuth });
+  billing.register(app, db, { wrap, requireAuth, requireOwner: auth.requireOwner });
+  const requireActive = billing.requireActive;
 
   // ---------- Autenticação e equipe ----------
   const sendSession = async (res, userId) => {
@@ -155,7 +158,7 @@ function createApp({ db }) {
     whatsapp_phone_number_id: o.whatsapp_phone_number_id,
   });
 
-  app.get('/api/me', requireAuth, (req, res) => res.json({ ...publicOrg(req.org), user: { ...req.user, is_admin: admin.isAdmin(req.user) } }));
+  app.get('/api/me', requireAuth, (req, res) => res.json({ ...publicOrg(req.org), user: { ...req.user, is_admin: admin.isAdmin(req.user) }, billing: billing.billingState(req.org) }));
 
   // guia de primeiros passos: cada passo é concluído pelos próprios dados da conta
   app.get('/api/onboarding', requireAuth, wrap(async (req, res) => {
@@ -250,9 +253,10 @@ function createApp({ db }) {
 
   app.get('/api/drivers', requireAuth, wrap(async (req, res) => res.json(await D.listDrivers(db, req.org.id))));
 
-  app.post('/api/drivers', requireAuth, wrap(async (req, res) => {
+  app.post('/api/drivers', requireAuth, requireActive, wrap(async (req, res) => {
     const name = clean(req.body.name, 120);
     if (!name) throw new HttpError(400, 'Informe o nome do entregador.');
+    await billing.checkDriverLimit(db, req.org);
     const d = await db.one('INSERT INTO drivers (org_id, name, phone) VALUES ($1, $2, $3) RETURNING id', [req.org.id, name, clean(req.body.phone, 30)]);
     await ev(req, db, { type: 'driver.created', driverId: d.id });
     res.status(201).json((await D.listDrivers(db, req.org.id)).find((x) => x.id === d.id));
@@ -327,7 +331,7 @@ function createApp({ db }) {
     res.json(await D.listDeliveries(db, req.org, dateOf(req, req.query.date)));
   }));
 
-  app.post('/api/deliveries', requireAuth, wrap(async (req, res) => {
+  app.post('/api/deliveries', requireAuth, requireActive, wrap(async (req, res) => {
     const b = req.body;
     const driver = await ownDriver(db, req.org.id, b.driver_id);
     let loc = null;
@@ -353,7 +357,7 @@ function createApp({ db }) {
     });
   }));
 
-  app.post('/api/deliveries/bulk', requireAuth, wrap(async (req, res) => {
+  app.post('/api/deliveries/bulk', requireAuth, requireActive, wrap(async (req, res) => {
     const date = dateOf(req, req.body.date);
     const driver = await ownDriver(db, req.org.id, req.body.driver_id);
     const items = splitBulk(req.body.text).slice(0, 300);
@@ -386,7 +390,7 @@ function createApp({ db }) {
   }));
 
   // atribui várias entregas a um entregador (driver_id null = tirar do entregador)
-  app.post('/api/deliveries/assign', requireAuth, wrap(async (req, res) => {
+  app.post('/api/deliveries/assign', requireAuth, requireActive, wrap(async (req, res) => {
     const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger);
     const driver = await ownDriver(db, req.org.id, req.body.driver_id);
     const changed = await db.tx(async (q) => {
@@ -484,7 +488,7 @@ function createApp({ db }) {
   }));
 
   // ---------- Rotas ----------
-  app.post('/api/routes/plan', requireAuth, wrap(async (req, res) => {
+  app.post('/api/routes/plan', requireAuth, requireActive, wrap(async (req, res) => {
     const date = dateOf(req, req.body.date);
     const ids = Array.isArray(req.body.driver_ids) ? req.body.driver_ids.map(Number) : null;
     const drivers = (await db.many(
@@ -670,7 +674,7 @@ function createApp({ db }) {
   app.get('/relatorios', (req, res) => res.sendFile(path.join(pub, 'reports.html')));
 
   app.use((err, req, res, _next) => {
-    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     console.error(err);
     telemetry.recordError(db, {
       source: 'servidor', message: err.message, stack: err.stack, path: req.route?.path || req.path,

@@ -51,6 +51,7 @@ async function loadOverview() {
     stat({ label: 'Contas', value: nf.format(t.accounts), sub: `+${t.new_accounts} no período`, ic: 'users' }),
     stat({ label: 'Ativas (7 dias)', value: nf.format(t.active_7d), sub: t.accounts ? `${Math.round((t.active_7d / t.accounts) * 100)}% das contas` : '', ic: 'check' }),
     stat({ label: 'Ativas no período', value: nf.format(t.active_period), ic: 'clock' }),
+    stat({ label: 'Receita mensal (MRR)', value: new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }).format(t.mrr || 0), sub: `${plural(t.paying || 0, 'assinatura em dia', 'assinaturas em dia')}`, ic: 'card' }),
     stat({ label: 'Entregas lançadas', value: nf.format(t.deliveries), sub: `últimos ${days} dias`, ic: 'inbox' }),
     stat({ label: 'Erros abertos', value: nf.format(t.open_errors), sub: `${nf.format(t.error_hits)} ocorrências no período`, ic: 'alert', warn: t.open_errors > 0 }),
     stat({ label: 'Sugestões novas', value: nf.format(t.unread_feedback), ic: 'chat', warn: t.unread_feedback > 0 }),
@@ -119,20 +120,43 @@ function renderAccounts() {
   $('accRows').innerHTML = list.length ? list.map((a) => {
     const [cls, label, title] = STATUS[a.status];
     return `<tr>
-      <td class="cell-main">${esc(a.name)}<div class="muted hist-sub">${esc(a.owner_email || '')}</div>
+      <td class="cell-main">${esc(a.name)}<div class="muted hist-sub">${esc(a.owner_email || '')} · desde ${when(a.created_at).slice(0, 8)}</div>
         ${a.open_errors ? `<div class="hist-sub" style="color:var(--danger)">${plural(a.open_errors, 'erro aberto', 'erros abertos')}</div>` : ''}</td>
-      <td data-label="Situação"><span class="chip ${cls}" title="${title}">${label}</span></td>
+      <td data-label="Uso"><span class="chip ${cls}" title="${title}">${label}</span></td>
+      <td data-label="Plano">${planCell(a)}</td>
       <td data-label="Primeiros passos"><span class="steps-meter" title="${a.steps} de ${a.steps_total}">
         <span class="track"><span style="width:${(a.steps / a.steps_total) * 100}%"></span></span>${a.steps}/${a.steps_total}</span></td>
       <td data-label="Usuários" class="num">${a.users}</td>
       <td data-label="Entregadores" class="num">${a.drivers_active}</td>
-      <td data-label="Entregas 30d" class="num">${nf.format(a.deliveries_30d)}</td>
-      <td data-label="Total" class="num">${nf.format(a.deliveries_total)}</td>
+      <td data-label="Entregas (30d / total)" class="num">${nf.format(a.deliveries_30d)} <span class="muted">/ ${nf.format(a.deliveries_total)}</span></td>
       <td data-label="Última atividade" title="${when(a.last_activity)}">${ago(a.last_activity)}</td>
-      <td data-label="Criada">${when(a.created_at).slice(0, 8)}</td>
+      <td class="acc-acts"><button type="button" class="small ghost" data-acc="${a.id}" data-extend="7" title="Estender o teste grátis em 7 dias">+7 dias</button>
+        <button type="button" class="small ghost" data-acc="${a.id}" data-exempt="${!a.billing.exempt}">${a.billing.exempt ? 'Cobrar' : 'Isentar'}</button></td>
     </tr>`;
   }).join('') : `<tr><td colspan="9"><div class="empty-state">${icon('users')}<div>Nenhuma conta encontrada.</div></div></td></tr>`;
 }
+
+const BILL = {
+  isento: ['ok', 'Isenta'], teste: ['info', 'Teste'], aguardando: ['info', 'Aguardando'], ativo: ['ok', 'Pagante'],
+  atrasado: ['wait', 'Atrasada'], cancelado: ['wait', 'Cancelada'], bloqueado: ['bad', 'Bloqueada'],
+};
+function planCell(a) {
+  const [cls, label] = BILL[a.billing.state] || ['', a.billing.state];
+  const plan = a.billing.plan ? ` · ${{ basico: 'Básico', pro: 'Pro', empresa: 'Empresa' }[a.billing.plan]}` : '';
+  const extra = a.billing.state === 'teste' ? `${plural(a.billing.trial_days_left, 'dia', 'dias')}` : a.billing.until ? `até ${brDate(a.billing.until)}` : '';
+  return `<span class="chip ${cls}">${label}${plan}</span>${extra ? `<div class="muted hist-sub">${extra}</div>` : ''}`;
+}
+
+$('accRows').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-acc]');
+  if (!btn) return;
+  const body = btn.dataset.extend ? { extend_trial_days: Number(btn.dataset.extend) } : { exempt: btn.dataset.exempt === 'true' };
+  try {
+    await api(`/api/admin/accounts/${btn.dataset.acc}/billing`, { method: 'PUT', body });
+    toast(btn.dataset.extend ? 'Teste estendido em 7 dias.' : body.exempt ? 'Conta isenta de cobrança.' : 'Isenção removida.', 'success');
+    await loadAccounts();
+  } catch (err) { toast(err.message, 'error'); }
+});
 
 /* ---------- erros ---------- */
 async function loadErrors() {

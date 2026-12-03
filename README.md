@@ -21,6 +21,7 @@ O painel tem um **menu lateral**, com uma página para cada função:
 | **Equipe** | `/equipe` | Quem acessa o painel (dono / operador) |
 | **Configurações** | `/configuracoes` | Base padrão, horário, tempo por entrega, fuso, LGPD e WhatsApp |
 
+| **Plano e cobrança** | `/plano` | Situação da assinatura, planos, faturas e cancelamento (só o dono assina ou troca). Veja [Planos e cobrança](#planos-e-cobrança) |
 | **Painel admin** | `/admin` | Só para a administração do RotaFácil (e-mails em `ADMIN_EMAILS`): contas, funil de ativação, uso, erros e sugestões. Veja [Coleta de dados e painel admin](#coleta-de-dados-e-painel-admin) |
 
 No menu há também **Enviar sugestão**, para o usuário mandar uma ideia, um problema ou um elogio.
@@ -218,6 +219,41 @@ Com a **WhatsApp Cloud API**, as localizações chegam sozinhas como entregas do
 As mensagens do tipo **localização** viram entregas com o nome do contato. Mensagens de texto com link
 também são aproveitadas. Bibliotecas não oficiais (Baileys etc.) não são usadas porque o número pode ser banido.
 
+## Planos e cobrança
+
+Assinatura mensal cobrada pelo **Asaas**. O cliente escolhe Pix, boleto ou cartão na fatura. Os planos diferem só no **número de entregadores ativos**:
+
+| Plano | Entregadores ativos | Preço (padrão) |
+|---|---|---|
+| Básico | até 2 | R$ 49/mês |
+| Pro | até 10 | R$ 99/mês |
+| Empresa | ilimitado | R$ 199/mês |
+
+Os preços ficam em `src/billing.js` (ou em `PLAN_PRICES`).
+
+- **Teste grátis de 7 dias**, com tudo do Pro, sem cartão. Quem assina durante o teste só paga a primeira fatura no último dia do teste.
+- **Quando o teste acaba sem assinatura** (ou 7 dias depois de uma fatura vencida), a conta fica **bloqueada para novas operações**: não dá para lançar entregas, cadastrar entregadores nem gerar rotas (a API responde `402`). O histórico, os relatórios e as planilhas continuam abertos, e os links que entregador e cliente já receberam continuam funcionando. Localizações recebidas pelo WhatsApp continuam virando entregas, para nenhum pedido se perder.
+- **Primeira fatura** (Pix/boleto): 3 dias de folga depois do fim do teste para compensar.
+- **Trocar de plano** atualiza a assinatura e as faturas em aberto. Para baixar de plano, o número de entregadores ativos precisa caber no novo limite.
+- **Cancelar**: apaga a assinatura no Asaas; o acesso continua até o fim do período pago.
+- Uma faixa no topo do painel avisa quando o teste está acabando (3 dias), a fatura está pendente ou atrasada e quando a conta está bloqueada.
+- O CPF/CNPJ vai direto para o Asaas e **não fica no nosso banco**.
+- No painel admin: receita mensal (MRR), plano de cada conta e botões para **estender o teste** (+7 dias) ou **isentar** uma conta (parceiros, demonstração).
+
+**Configurar:**
+1. Crie a conta no Asaas (comece pelo sandbox) e gere a chave de API.
+2. No `.env`: `ASAAS_API_KEY`, `ASAAS_ENV=sandbox` (ou `production`) e `ASAAS_WEBHOOK_TOKEN` (um texto secreto qualquer).
+3. No Asaas, em Integrações → Webhooks, crie um webhook para `https://SEU-DOMINIO/webhooks/asaas` com o **mesmo token** e os eventos de cobrança (`PAYMENT_RECEIVED`, `PAYMENT_CONFIRMED`, `PAYMENT_OVERDUE`) e de assinatura (`SUBSCRIPTION_DELETED`, `SUBSCRIPTION_INACTIVATED`). Eventos repetidos são ignorados (pelo `id` do evento).
+
+Sem `ASAAS_API_KEY` a cobrança fica **desligada**: nada é bloqueado (bom para rodar localmente ou numa instalação própria). Para testar localmente sem o Asaas, há um Asaas de mentira:
+
+```bash
+node test/fake-asaas.js 4010 &
+ASAAS_API_KEY=teste ASAAS_API_URL=http://localhost:4010/v3 ASAAS_WEBHOOK_TOKEN=tok npm start
+```
+
+> Todas as chamadas ao Asaas ficam em `asaasClient()` (`src/billing.js`): `POST /customers`, `POST /subscriptions` (`billingType: UNDEFINED`, `cycle: MONTHLY`), `PUT /subscriptions/{id}` com `updatePendingPayments`, `DELETE /subscriptions/{id}` e `GET /subscriptions/{id}/payments`. Confira no sandbox antes de ir para produção.
+
 ## Coleta de dados e painel admin
 
 O próprio sistema coleta o necessário para melhorar o produto. **Nada vai para serviços de terceiros**, e nada sobre os clientes finais (destinatários) é guardado.
@@ -254,6 +290,7 @@ src/
   recipient.js         área pública do destinatário (marcar local e acompanhar)
   telemetry.js         coleta própria: erros, uso do painel e sugestões (com limpeza de dados pessoais)
   admin.js             painel de administração do SaaS (ADMIN_EMAILS)
+  billing.js           planos, teste grátis, limites e assinatura pelo Asaas (+ webhook)
   routing/matrix.js    matriz de tempos/distâncias (OSRM ou estimativa)
   routing/heuristic.js otimizador embutido da ordem das paradas (inserção + 2-opt/or-opt)
   routing/optimizer.js escolhe VROOM ou embutido, calcula horários
