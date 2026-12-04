@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f7b5f">
+  <title>Entrar · RotaFácil</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="auth" class="auth">
+    <div class="auth-box">
+      <div class="brand"><span class="brand-mark"><i data-icon="route"></i></span>RotaFácil</div>
+      <p class="tagline">Rotas de entrega para toda a equipe, sem complicação.</p>
+      <div class="card">
+        <div class="seg tabs" role="tablist" aria-label="Acesso">
+          <button type="button" data-mode="login" class="active" role="tab" aria-selected="true">Entrar</button>
+          <button type="button" data-mode="register" role="tab" aria-selected="false">Criar conta</button>
+        </div>
+        <form id="authForm">
+          <div id="nameField" class="hidden">
+            <label for="authOrg">Nome da empresa</label>
+            <input id="authOrg" autocomplete="organization" placeholder="Ex.: Doces da Ana">
+            <label for="authName">Seu nome</label>
+            <input id="authName" autocomplete="name">
+          </div>
+          <label for="authEmail">E-mail</label>
+          <input id="authEmail" type="email" autocomplete="email" inputmode="email" required autofocus>
+          <label for="authPassword">Senha</label>
+          <div class="pw-wrap">
+            <input id="authPassword" type="password" autocomplete="current-password" minlength="8" required>
+            <button type="button" class="icon ghost" id="pwToggle" aria-label="Mostrar senha"><i data-icon="eye"></i></button>
+          </div>
+          <p class="muted hidden" id="pwHint" style="margin:.3rem 0 0">Mínimo de 8 caracteres.</p>
+          <p id="authError" class="warn hidden" role="alert" style="margin-top:.8rem"></p>
+          <button class="primary block lg" id="authSubmit">Entrar</button>
+        </form>
+      </div>
+    </div>
+  </div>
+  <script src="/common.js"></script>
+  <script src="/login.js"></script>
+</body>
+</html>

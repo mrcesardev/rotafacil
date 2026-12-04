@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f7b5f">
+  <title>Plano e cobrança · RotaFácil</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <nav id="nav" class="nav" aria-label="Menu principal"></nav>
+    <main class="main">
+      <header class="pagebar" id="pagebar">
+        <h1>Plano e cobrança</h1>
+      </header>
+      <div class="page">
+        <p class="page-sub">Assinatura mensal. Você paga com Pix, boleto ou cartão e pode trocar de plano ou cancelar quando quiser.</p>
+
+        <section class="panel" id="statusPanel"></section>
+        <p class="note hidden" id="notConfigured" style="margin-top:1rem"></p>
+
+        <div class="section-title">Planos</div>
+        <p class="page-sub" style="margin-top:-.2rem">Os planos mudam só no número de entregadores ativos. Todas as funções estão em todos os planos.</p>
+        <div class="plan-cards" id="plans"></div>
+
+        <section class="panel" id="invoicesPanel" hidden style="margin-top:1.2rem">
+          <div class="panel-head"><h2>Faturas</h2></div>
+          <p class="panel-sub">Emitidas pelo Asaas. Abra a fatura para pagar ou ver o comprovante.</p>
+          <div class="table-wrap">
+            <table class="data-table stack">
+              <thead><tr><th>Vencimento</th><th class="num">Valor</th><th>Situação</th><th>Pago em</th><th></th></tr></thead>
+              <tbody id="invoices"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel" style="margin-top:1.2rem">
+          <div class="panel-head"><h2>Como funciona</h2></div>
+          <ul class="faq">
+            <li><b>Teste grátis:</b> toda conta nova tem <span id="trialDays">7</span> dias com tudo do plano Pro, sem cartão.</li>
+            <li><b>Primeira cobrança:</b> se você assinar durante o teste, a primeira fatura vence no último dia do teste. Você não perde dias.</li>
+            <li><b>Pagamento:</b> mensal, pela fatura do Asaas, com Pix, boleto ou cartão.</li>
+            <li><b>Trocar de plano:</b> o valor novo vale para as faturas em aberto e as próximas.</li>
+            <li><b>Cancelar:</b> sem multa. O acesso continua até o fim do período já pago.</li>
+            <li><b>Se atrasar:</b> a operação continua liberada por 7 dias. Depois disso, o histórico e os relatórios continuam abertos, mas lançar entregas e gerar rotas fica bloqueado até regularizar. Os links que o entregador e o cliente já receberam continuam funcionando.</li>
+          </ul>
+        </section>
+      </div>
+    </main>
+  </div>
+  <script src="/common.js"></script>
+  <script src="/shell.js"></script>
+  <script src="/plano-page.js"></script>
+</body>
+</html>

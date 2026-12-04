@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f7b5f">
+  <meta name="robots" content="noindex">
+  <title>Painel admin · RotaFácil</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <nav id="nav" class="nav" aria-label="Menu principal"></nav>
+    <main class="main">
+      <header class="pagebar" id="pagebar">
+        <h1>Painel admin</h1>
+      </header>
+      <div class="page">
+        <div id="denied" class="panel empty-state" hidden>
+          <i data-icon="shield"></i>
+          <div><b>Acesso restrito.</b><br>Este painel é só para a administração do RotaFácil.</div>
+        </div>
+
+        <div id="adminApp" hidden>
+          <p class="page-sub">Todas as contas do RotaFácil: uso, ativação, erros e sugestões. Dados coletados pelo próprio sistema, sem serviços de terceiros e sem dados dos clientes finais.</p>
+          <div class="filters-chips admin-tabs" role="tablist" id="tabs">
+            <button type="button" role="tab" data-tab="geral">Visão geral</button>
+            <button type="button" role="tab" data-tab="contas">Contas<span class="n" id="nAcc"></span></button>
+            <button type="button" role="tab" data-tab="erros">Erros<span class="n" id="nErr"></span></button>
+            <button type="button" role="tab" data-tab="sugestoes">Sugestões<span class="n" id="nFb"></span></button>
+          </div>
+
+          <section data-pane="geral" role="tabpanel">
+            <div class="toolbar">
+              <div class="seg" id="days" role="group" aria-label="Período">
+                <button type="button" data-d="7">7 dias</button>
+                <button type="button" data-d="30" class="active">30 dias</button>
+                <button type="button" data-d="90">90 dias</button>
+              </div>
+              <span class="muted" id="tzInfo"></span>
+            </div>
+            <div class="stats" id="stats"></div>
+            <div class="grid cols-2" style="margin-top:1rem">
+              <section class="panel">
+                <div class="panel-head"><h2>Contas ativas por dia</h2></div>
+                <p class="panel-sub">Contas com alguém usando o painel ou um entregador usando o link.</p>
+                <div id="chActive"></div>
+              </section>
+              <section class="panel">
+                <div class="panel-head"><h2>Novas contas por dia</h2></div>
+                <p class="panel-sub">Cadastros feitos em cada dia.</p>
+                <div id="chSignups"></div>
+              </section>
+              <section class="panel">
+                <div class="panel-head"><h2>Funil de ativação</h2></div>
+                <p class="panel-sub" id="funnelSub">Das contas criadas no período, quantas chegaram a cada passo do guia.</p>
+                <div id="chFunnel"></div>
+              </section>
+              <section class="panel">
+                <div class="panel-head"><h2>Páginas mais usadas</h2></div>
+                <p class="panel-sub">Vezes que cada página do painel foi aberta.</p>
+                <div id="chPages"></div>
+              </section>
+              <section class="panel">
+                <div class="panel-head"><h2>Entregas lançadas por dia</h2></div>
+                <p class="panel-sub">Somando todas as contas.</p>
+                <div id="chDeliveries"></div>
+              </section>
+              <section class="panel">
+                <div class="panel-head"><h2>Funções usadas</h2></div>
+                <p class="panel-sub">Ações registradas no painel (exportações, busca, filtros…).</p>
+                <div id="chActions"></div>
+              </section>
+            </div>
+          </section>
+
+          <section data-pane="contas" role="tabpanel" hidden>
+            <div class="toolbar">
+              <input type="search" id="accQ" class="search" placeholder="Buscar conta ou e-mail" aria-label="Buscar conta">
+              <select id="accStatus" aria-label="Situação da conta">
+                <option value="">Qualquer uso</option>
+                <option value="ativa">Ativas</option>
+                <option value="configurando">Configurando</option>
+                <option value="parada">Paradas</option>
+                <option value="sem_uso">Sem uso</option>
+              </select>
+            </div>
+            <div class="panel flush"><div class="table-wrap">
+              <table class="data-table stack">
+                <thead><tr><th>Conta</th><th>Uso</th><th>Plano</th><th>Primeiros passos</th><th class="num">Usuários</th><th class="num">Entregadores</th><th class="num">Entregas 30d / total</th><th>Última atividade</th><th></th></tr></thead>
+                <tbody id="accRows"></tbody>
+              </table>
+            </div></div>
+          </section>
+
+          <section data-pane="erros" role="tabpanel" hidden>
+            <div class="toolbar">
+              <div class="seg" id="errStatus" role="group" aria-label="Situação dos erros">
+                <button type="button" data-s="open" class="active">Abertos</button>
+                <button type="button" data-s="resolved">Resolvidos</button>
+              </div>
+              <span class="muted">Erros iguais são agrupados. Um erro resolvido que volta a acontecer é reaberto sozinho.</span>
+            </div>
+            <div class="err-list" id="errRows"></div>
+          </section>
+
+          <section data-pane="sugestoes" role="tabpanel" hidden>
+            <div class="fb-list" id="fbRows"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script src="/common.js"></script>
+  <script src="/shell.js"></script>
+  <script src="/charts.js"></script>
+  <script src="/admin-page.js"></script>
+</body>
+</html>

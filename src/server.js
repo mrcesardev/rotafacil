@@ -7,6 +7,9 @@ const auth = require('./auth');
 const { resolveLocation, splitBulk } = require('./location');
 const { planDriverRoute, PlanError } = require('./planning');
 const recipient = require('./recipient');
+const telemetry = require('./telemetry');
+const admin = require('./admin');
+const billing = require('./billing');
 const { driverReport, farFromPin, reviewPin, ReviewError } = require('./reports');
 const D = require('./domain');
 
@@ -88,6 +91,10 @@ function createApp({ db }) {
 
   app.use(express.json({ limit: '1mb' }));
   recipient.register(app, db, { wrap });
+  telemetry.register(app, db, { wrap, requireAuth });
+  admin.register(app, db, { wrap, requireAuth });
+  billing.register(app, db, { wrap, requireAuth, requireOwner: auth.requireOwner });
+  const requireActive = billing.requireActive;
 
   // ---------- Autenticação e equipe ----------
   const sendSession = async (res, userId) => {
@@ -151,7 +158,26 @@ function createApp({ db }) {
     whatsapp_phone_number_id: o.whatsapp_phone_number_id,
   });
 
-  app.get('/api/me', requireAuth, (req, res) => res.json({ ...publicOrg(req.org), user: req.user }));
+  app.get('/api/me', requireAuth, (req, res) => res.json({ ...publicOrg(req.org), user: { ...req.user, is_admin: admin.isAdmin(req.user) }, billing: billing.billingState(req.org) }));
+
+  // guia de primeiros passos: cada passo é concluído pelos próprios dados da conta
+  app.get('/api/onboarding', requireAuth, wrap(async (req, res) => {
+    const r = await db.one(
+      `SELECT ${D.ONBOARDING_SQL}, o.onboarding_dismissed_at IS NOT NULL AS dismissed
+       FROM organizations o WHERE o.id = $1`,
+      [req.org.id],
+    );
+    const steps = [...D.ONBOARDING_REQUIRED, ...D.ONBOARDING_OPTIONAL]
+      .map((key) => ({ key, done: r[key], optional: D.ONBOARDING_OPTIONAL.includes(key) }));
+    const required = steps.filter((s) => !s.optional);
+    res.json({ dismissed: r.dismissed, complete: required.every((s) => s.done), steps });
+  }));
+
+  app.put('/api/onboarding', requireAuth, wrap(async (req, res) => {
+    await db.query('UPDATE organizations SET onboarding_dismissed_at = CASE WHEN $2 THEN now() END WHERE id = $1',
+      [req.org.id, req.body.dismissed === true]);
+    res.json({ ok: true });
+  }));
 
   app.put('/api/settings', requireAuth, auth.requireOwner, wrap(async (req, res) => {
     const b = req.body;
@@ -227,9 +253,10 @@ function createApp({ db }) {
 
   app.get('/api/drivers', requireAuth, wrap(async (req, res) => res.json(await D.listDrivers(db, req.org.id))));
 
-  app.post('/api/drivers', requireAuth, wrap(async (req, res) => {
+  app.post('/api/drivers', requireAuth, requireActive, wrap(async (req, res) => {
     const name = clean(req.body.name, 120);
     if (!name) throw new HttpError(400, 'Informe o nome do entregador.');
+    await billing.checkDriverLimit(db, req.org);
     const d = await db.one('INSERT INTO drivers (org_id, name, phone) VALUES ($1, $2, $3) RETURNING id', [req.org.id, name, clean(req.body.phone, 30)]);
     await ev(req, db, { type: 'driver.created', driverId: d.id });
     res.status(201).json((await D.listDrivers(db, req.org.id)).find((x) => x.id === d.id));
@@ -304,7 +331,7 @@ function createApp({ db }) {
     res.json(await D.listDeliveries(db, req.org, dateOf(req, req.query.date)));
   }));
 
-  app.post('/api/deliveries', requireAuth, wrap(async (req, res) => {
+  app.post('/api/deliveries', requireAuth, requireActive, wrap(async (req, res) => {
     const b = req.body;
     const driver = await ownDriver(db, req.org.id, b.driver_id);
     let loc = null;
@@ -330,7 +357,7 @@ function createApp({ db }) {
     });
   }));
 
-  app.post('/api/deliveries/bulk', requireAuth, wrap(async (req, res) => {
+  app.post('/api/deliveries/bulk', requireAuth, requireActive, wrap(async (req, res) => {
     const date = dateOf(req, req.body.date);
     const driver = await ownDriver(db, req.org.id, req.body.driver_id);
     const items = splitBulk(req.body.text).slice(0, 300);
@@ -363,7 +390,7 @@ function createApp({ db }) {
   }));
 
   // atribui várias entregas a um entregador (driver_id null = tirar do entregador)
-  app.post('/api/deliveries/assign', requireAuth, wrap(async (req, res) => {
+  app.post('/api/deliveries/assign', requireAuth, requireActive, wrap(async (req, res) => {
     const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger);
     const driver = await ownDriver(db, req.org.id, req.body.driver_id);
     const changed = await db.tx(async (q) => {
@@ -461,7 +488,7 @@ function createApp({ db }) {
   }));
 
   // ---------- Rotas ----------
-  app.post('/api/routes/plan', requireAuth, wrap(async (req, res) => {
+  app.post('/api/routes/plan', requireAuth, requireActive, wrap(async (req, res) => {
     const date = dateOf(req, req.body.date);
     const ids = Array.isArray(req.body.driver_ids) ? req.body.driver_ids.map(Number) : null;
     const drivers = (await db.many(
@@ -509,6 +536,19 @@ function createApp({ db }) {
     if (Date.parse(to) - Date.parse(from) > 366 * 86400000) throw new HttpError(400, 'Escolha um período de até 1 ano.');
     return { from, to };
   };
+
+  // histórico de entregas (todos os dias), com busca, filtros e paginação
+  app.get('/api/deliveries/history', requireAuth, wrap(async (req, res) => {
+    const { from, to } = period(req);
+    const status = STATUSES.includes(req.query.status) ? req.query.status : null;
+    let driverId = null;
+    if (req.query.driver_id === 'none') driverId = 'none';
+    else if (/^\d+$/.test(String(req.query.driver_id || ''))) driverId = Number(req.query.driver_id);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 500);
+    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
+    const r = await D.searchDeliveries(db, req.org, { from, to, q: req.query.q, status, driverId, limit, offset });
+    res.json({ from, to, limit, offset, ...r });
+  }));
 
   app.get('/api/reports/drivers', requireAuth, wrap(async (req, res) => {
     const { from, to } = period(req);
@@ -634,8 +674,12 @@ function createApp({ db }) {
   app.get('/relatorios', (req, res) => res.sendFile(path.join(pub, 'reports.html')));
 
   app.use((err, req, res, _next) => {
-    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     console.error(err);
+    telemetry.recordError(db, {
+      source: 'servidor', message: err.message, stack: err.stack, path: req.route?.path || req.path,
+      method: req.method, orgId: req.org?.id, userAgent: req.headers['user-agent'],
+    });
     if (!res.headersSent) res.status(500).json({ error: 'Erro interno.' });
   });
   return app;
@@ -645,11 +689,16 @@ async function main() {
   const db = createDb();
   await migrate(db);
   const purge = () => D.purgeExpired(db)
+    .then(async (r) => ({ ...r, ...(await telemetry.purge(db)) }))
     .then((r) => console.log('[lgpd] limpeza de dados vencidos:', JSON.stringify(r)))
     .catch((e) => console.error('[lgpd] falha na limpeza:', e.message));
   await purge();
   setInterval(purge, 6 * 3600 * 1000).unref();
   const port = Number(process.env.PORT || 3000);
+  process.on('unhandledRejection', (e) => {
+    console.error('[unhandledRejection]', e);
+    telemetry.recordError(db, { source: 'servidor', message: e?.message || String(e), stack: e?.stack, path: 'processo' });
+  });
   createApp({ db }).listen(port, () => console.log(`RotaFácil rodando em http://localhost:${port}`));
 }
 

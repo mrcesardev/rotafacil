@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f7b5f">
+  <title>Equipe · RotaFácil</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <nav id="nav" class="nav" aria-label="Menu principal"></nav>
+    <main class="main">
+      <header class="pagebar" id="pagebar">
+        <h1>Equipe</h1>
+        <div class="actions"></div>
+      </header>
+      <div class="page">
+        <p class="page-sub">Quem pode entrar no painel. <b>Dono</b> altera configurações e equipe; <b>Operador</b> cuida da operação do dia.</p>
+        <div class="grid cols-3">
+          <section class="panel"><div class="panel-head"><h2>Pessoas com acesso</h2></div><ul class="list" id="users"></ul></section>
+          <section class="panel owner-only">
+            <div class="panel-head"><h2>Dar acesso a alguém</h2></div>
+            <form id="userForm" novalidate>
+              <label for="userName">Nome</label><input id="userName" required>
+              <label for="userEmail">E-mail</label><input id="userEmail" type="email" required>
+              <label for="userPassword">Senha inicial (mín. 8)</label><input id="userPassword" type="text" minlength="8" required>
+              <label for="userRole">Papel</label>
+              <select id="userRole"><option value="operador">Operador</option><option value="dono">Dono</option></select>
+              <button class="primary block" style="margin-top:1rem"><i data-icon="plus"></i> Adicionar</button>
+            </form>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script src="/common.js"></script>
+  <script src="/shell.js"></script>
+  <script src="/team-page.js"></script>
+</body>
+</html>
