@@ -398,12 +398,18 @@ document.addEventListener('click', async (e) => {
 });
 
 // confirmações dos clientes aparecem sem recarregar a página
-setInterval(() => {
+function autoRefresh() {
   if (!state.me || document.visibilityState !== 'visible' || state.picking) return;
   if (document.querySelector('dialog[open]')) return;
-  if (document.activeElement?.closest('#deliveries, #drivers')) return;
+  // pausa só enquanto a pessoa digita ou escolhe num campo da lista; botão ou
+  // caixa de seleção com foco não atrapalham (a seleção é mantida no refresh)
+  const el = document.activeElement;
+  if (el?.closest('#deliveries, #drivers') && el.matches('select, textarea, input:not([type=checkbox])')) return;
   refresh().catch(() => {});
-}, 30000);
+}
+setInterval(autoRefresh, 30000);
+// ao voltar para a página (ex.: depois de mandar o link no WhatsApp), atualiza na hora
+document.addEventListener('visibilitychange', autoRefresh);
 
 // ---------- entregas ----------
 $('bulkAdd').addEventListener('click', async () => {
