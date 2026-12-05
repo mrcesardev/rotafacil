@@ -492,7 +492,6 @@ function deliveryItem(d) {
         <div class="meta">${where}</div>
         ${d.reference ? `<div class="meta">📝 ${esc(d.reference)}</div>` : ''}
         ${d.notes ? `<div class="meta"><i>${esc(d.notes)}</i></div>` : ''}
-        ${state.openLink?.id === d.id ? shareBox(d, state.openLink.token) : ''}
         ${pend ? `<select class="inline" data-assign="${d.id}" aria-label="Entregador de ${esc(d.customer_name || 'entrega')}">${options}</select>` : ''}
       </div>
       <div class="tools">
@@ -501,6 +500,7 @@ function deliveryItem(d) {
         <button class="icon ghost" data-edit="${d.id}" title="Editar" aria-label="Editar">${icon('edit')}</button>
         <button class="icon ghost danger" data-del="${d.id}" title="Excluir" aria-label="Excluir">${icon('trash')}</button>
       </div>
+      ${state.openLink?.id === d.id ? shareBox(d, state.openLink.token) : ''}
     </li>`;
 }
 
