@@ -5,6 +5,29 @@ O operador recebe as localizações dos clientes no WhatsApp, cola no sistema, e
 divide as entregas entre os entregadores e monta a melhor ordem de cada rota. A meta é
 menos quilômetros, menos tempo e menos combustível.
 
+## O painel
+
+O painel tem um **menu lateral**, com uma página para cada função:
+
+| Menu | Endereço | O que tem |
+|---|---|---|
+| **Início** | `/` | Guia de **primeiros passos** para contas novas (o progresso vem dos dados da conta; dá para ocultar e reabrir em Configurações) e dashboard: números de hoje, progresso das rotas, o que precisa de atenção e gráficos do período (entregas por dia, pontualidade, entregas por entregador, km planejados), com comparação ao período anterior |
+| **Operação do dia** | `/operacao` | Mapa, entregadores, novas entregas, atribuição e geração das rotas (aceita `?filtro=pending\|unassigned\|noloc\|done` e `?data=AAAA-MM-DD`) |
+| **Entregas** | `/entregas` | Histórico de todos os dias: busca por cliente, telefone, endereço ou referência; filtros de período, situação e entregador; paginação e planilha. Os filtros ficam no endereço (`?de=&ate=&q=&situacao=&entregador=`), para compartilhar |
+| **Entregadores** | `/entregadores` | Cadastro e desempenho dos últimos 30 dias |
+| ↳ desempenho | `/entregador?id=N` | Um entregador: rota de hoje, indicadores do período (vs. anterior e vs. equipe), gráficos, posição na equipe e dia a dia com planilha |
+| **Clientes** | `/clientes` | Busca, local salvo e exclusão de dados (LGPD) |
+| **Relatórios** | `/relatorios` | Relatório completo por entregador, entregas longe do pino e planilha |
+| **Equipe** | `/equipe` | Quem acessa o painel (dono / operador) |
+| **Configurações** | `/configuracoes` | Base padrão, horário, tempo por entrega, fuso, LGPD e WhatsApp |
+
+| **Plano e cobrança** | `/plano` | Situação da assinatura, planos, faturas e cancelamento (só o dono assina ou troca). Veja [Planos e cobrança](#planos-e-cobrança) |
+| **Painel admin** | `/admin` | Só para a administração do RotaFácil (e-mails em `ADMIN_EMAILS`): contas, funil de ativação, uso, erros e sugestões. Veja [Coleta de dados e painel admin](#coleta-de-dados-e-painel-admin) |
+
+No menu há também **Enviar sugestão**, para o usuário mandar uma ideia, um problema ou um elogio.
+
+O login fica em `/entrar`. Quem abre uma página sem estar logado é levado para lá e volta para a mesma página depois.
+
 ## Como funciona
 
 O operador decide **quais entregas vão com cada entregador**. O sistema calcula a
@@ -196,6 +219,62 @@ Com a **WhatsApp Cloud API**, as localizações chegam sozinhas como entregas do
 As mensagens do tipo **localização** viram entregas com o nome do contato. Mensagens de texto com link
 também são aproveitadas. Bibliotecas não oficiais (Baileys etc.) não são usadas porque o número pode ser banido.
 
+## Planos e cobrança
+
+Assinatura mensal cobrada pelo **Asaas**. O cliente escolhe Pix, boleto ou cartão na fatura. Os planos diferem só no **número de entregadores ativos**:
+
+| Plano | Entregadores ativos | Preço (padrão) |
+|---|---|---|
+| Básico | até 2 | R$ 49/mês |
+| Pro | até 10 | R$ 99/mês |
+| Empresa | ilimitado | R$ 199/mês |
+
+Os preços ficam em `src/billing.js` (ou em `PLAN_PRICES`).
+
+- **Teste grátis de 7 dias**, com tudo do Pro, sem cartão. Quem assina durante o teste só paga a primeira fatura no último dia do teste.
+- **Quando o teste acaba sem assinatura** (ou 7 dias depois de uma fatura vencida), a conta fica **bloqueada para novas operações**: não dá para lançar entregas, cadastrar entregadores nem gerar rotas (a API responde `402`). O histórico, os relatórios e as planilhas continuam abertos, e os links que entregador e cliente já receberam continuam funcionando. Localizações recebidas pelo WhatsApp continuam virando entregas, para nenhum pedido se perder.
+- **Primeira fatura** (Pix/boleto): 3 dias de folga depois do fim do teste para compensar.
+- **Trocar de plano** atualiza a assinatura e as faturas em aberto. Para baixar de plano, o número de entregadores ativos precisa caber no novo limite.
+- **Cancelar**: apaga a assinatura no Asaas; o acesso continua até o fim do período pago.
+- Uma faixa no topo do painel avisa quando o teste está acabando (3 dias), a fatura está pendente ou atrasada e quando a conta está bloqueada.
+- O CPF/CNPJ vai direto para o Asaas e **não fica no nosso banco**.
+- No painel admin: receita mensal (MRR), plano de cada conta e botões para **estender o teste** (+7 dias) ou **isentar** uma conta (parceiros, demonstração).
+
+**Configurar:**
+1. Crie a conta no Asaas (comece pelo sandbox) e gere a chave de API.
+2. No `.env`: `ASAAS_API_KEY`, `ASAAS_ENV=sandbox` (ou `production`) e `ASAAS_WEBHOOK_TOKEN` (um texto secreto qualquer).
+3. No Asaas, em Integrações → Webhooks, crie um webhook para `https://SEU-DOMINIO/webhooks/asaas` com o **mesmo token** e os eventos de cobrança (`PAYMENT_RECEIVED`, `PAYMENT_CONFIRMED`, `PAYMENT_OVERDUE`) e de assinatura (`SUBSCRIPTION_DELETED`, `SUBSCRIPTION_INACTIVATED`). Eventos repetidos são ignorados (pelo `id` do evento).
+
+Sem `ASAAS_API_KEY` a cobrança fica **desligada**: nada é bloqueado (bom para rodar localmente ou numa instalação própria). Para testar localmente sem o Asaas, há um Asaas de mentira:
+
+```bash
+node test/fake-asaas.js 4010 &
+ASAAS_API_KEY=teste ASAAS_API_URL=http://localhost:4010/v3 ASAAS_WEBHOOK_TOKEN=tok npm start
+```
+
+> Todas as chamadas ao Asaas ficam em `asaasClient()` (`src/billing.js`): `POST /customers`, `POST /subscriptions` (`billingType: UNDEFINED`, `cycle: MONTHLY`), `PUT /subscriptions/{id}` com `updatePendingPayments`, `DELETE /subscriptions/{id}` e `GET /subscriptions/{id}/payments`. Confira no sandbox antes de ir para produção.
+
+## Coleta de dados e painel admin
+
+O próprio sistema coleta o necessário para melhorar o produto. **Nada vai para serviços de terceiros**, e nada sobre os clientes finais (destinatários) é guardado.
+
+| O quê | Como | Guardado por |
+|---|---|---|
+| **Erros do servidor** | Toda resposta 500 e promessa rejeitada sem tratamento | 90 dias depois da última vez |
+| **Erros do navegador** | `window.onerror` e `unhandledrejection` em todas as páginas, inclusive a do entregador e a do cliente (no máximo 5 por página aberta, limite por IP) | 90 dias depois da última vez |
+| **Uso do painel** | Página aberta (`inicio`, `entregas`…) e algumas ações (`entregas.csv`, `entregas.busca`, `guia.ocultar`…) — só o nome, a conta e o usuário | 180 dias |
+| **Sugestões** | Botão "Enviar sugestão" no menu | até apagar |
+
+- Erros iguais são **agrupados** (mesma mensagem e mesmo local no código): o painel mostra quantas vezes aconteceu, em quantas contas, primeira e última vez. Um erro marcado como resolvido que volta a acontecer é **reaberto sozinho**.
+- Antes de gravar, mensagens e stacks passam por uma limpeza que troca e-mails, telefones, coordenadas e tokens por marcadores (`[email]`, `[número]`, `[coord]`, `[token]`). Caminhos perdem ids e tokens (`/api/deliveries/:id`, `/e/:token`).
+- As ações do negócio (entrega criada, rota gerada, entrega marcada pelo entregador…) já ficavam na tabela `events` e também alimentam o painel.
+
+**Painel admin (`/admin`)**: defina `ADMIN_EMAILS=voce@exemplo.com` (vários separados por vírgula). Quem entra com um desses e-mails vê o item **Painel admin** no menu, com:
+- **Visão geral**: contas, ativas em 7 dias e no período, entregas lançadas, erros abertos, sugestões novas; gráficos de contas ativas e novas por dia, entregas por dia, **funil de ativação** (contas criadas no período que chegaram a cada passo do guia de primeiros passos), páginas e funções mais usadas.
+- **Contas**: todas as empresas com situação (ativa, configurando, parada, sem uso), progresso nos primeiros passos, usuários, entregadores, entregas, última atividade e erros abertos.
+- **Erros**: agrupados, com detalhes e stack; marcar como resolvido/reabrir.
+- **Sugestões**: com conta, usuário e e-mail para responder; marcar como lida.
+
 ## Estrutura
 
 ```
@@ -209,6 +288,9 @@ src/
   auth.js              senhas, sessões (hash) e papéis (dono/operador)
   location.js          leitura de links/coordenadas/endereços do WhatsApp
   recipient.js         área pública do destinatário (marcar local e acompanhar)
+  telemetry.js         coleta própria: erros, uso do painel e sugestões (com limpeza de dados pessoais)
+  admin.js             painel de administração do SaaS (ADMIN_EMAILS)
+  billing.js           planos, teste grátis, limites e assinatura pelo Asaas (+ webhook)
   routing/matrix.js    matriz de tempos/distâncias (OSRM ou estimativa)
   routing/heuristic.js otimizador embutido da ordem das paradas (inserção + 2-opt/or-opt)
   routing/optimizer.js escolhe VROOM ou embutido, calcula horários
