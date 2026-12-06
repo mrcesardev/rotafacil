@@ -52,11 +52,13 @@ async function planDriverRoute(db, org, driver, date, { createdBy = 'operador', 
     stops: pending,
     returnToStart: org.return_to_start,
     serviceSeconds: org.service_minutes * 60,
+    db,
   });
   const byId = new Map(pending.map((s) => [s.id, s]));
   const pts = [start, ...result.stopIds.map((id) => byId.get(id))];
   if (org.return_to_start) pts.push(start);
-  const geometry = await routeGeometry(pts);
+  // o Google já devolve o traçado; senão, OSRM ou linhas retas
+  const geometry = result.geometry || await routeGeometry(pts);
 
   return db.tx(async (q) => {
     await q.query(

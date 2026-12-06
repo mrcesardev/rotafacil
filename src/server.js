@@ -617,6 +617,7 @@ function createApp({ db }) {
       satelliteAttribution: process.env.SATELLITE_ATTRIBUTION || '',
       osrm: !!process.env.OSRM_URL,
       vroom: !!process.env.VROOM_URL,
+      google: require('./routing/google').isEnabled(),
     });
   });
 

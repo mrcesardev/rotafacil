@@ -653,7 +653,9 @@ async function planRoutes(driverIds, button) {
     const bad = r.results.filter((x) => !x.ok);
     const first = ok[0];
     const how = first
-      ? ` (${first.engine === 'vroom' ? 'VROOM' : 'otimizador embutido'}, ${first.matrixSource === 'osrm' ? 'distâncias reais pelas ruas' : 'distâncias estimadas; configure o OSRM para precisão'})`
+      ? (first.engine === 'google'
+        ? ' (Google Maps, distâncias reais pelas ruas)'
+        : ` (${first.engine === 'vroom' ? 'VROOM' : 'otimizador embutido'}, ${first.matrixSource === 'osrm' ? 'distâncias reais pelas ruas' : 'distâncias estimadas; configure o OSRM para precisão'})`)
       : '';
     $('planInfo').innerHTML = (ok.length ? `Rota gerada: ${ok.map((x) => esc(x.name)).join(', ')}${how}.` : '')
       + (bad.length ? `<span class="warn" style="display:block;margin-top:.3rem">${bad.map((x) => `${esc(x.name)}: ${esc(x.error)}`).join('<br>')}</span>` : '');

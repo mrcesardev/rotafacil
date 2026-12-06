@@ -1,6 +1,7 @@
 # 🚚 RotaFácil
 
-Roteirizador de entregas para operadores com **vários entregadores**, sem APIs pagas.
+Roteirizador de entregas para operadores com **vários entregadores**, sem APIs pagas
+(o Google Maps é opcional — veja [Google Maps](#google-maps-opcional)).
 O operador recebe as localizações dos clientes no WhatsApp, cola no sistema, e o RotaFácil
 divide as entregas entre os entregadores e monta a melhor ordem de cada rota. A meta é
 menos quilômetros, menos tempo e menos combustível.
@@ -30,6 +31,36 @@ O operador decide **quais entregas vão com cada entregador**. O sistema calcula
    **Entregue / Não entregue**. O link continua o mesmo quando a rota é recalculada.
 7. **No meio do dia**, o entregador toca em **"Recalcular a partir de onde estou"**. O celular manda a posição
    do GPS e as paradas pendentes são reordenadas a partir dali. As já feitas mantêm a numeração.
+
+## Google Maps (opcional)
+
+Sem nada configurado, o RotaFácil usa só ferramentas abertas (OpenStreetMap, OSRM, VROOM).
+Com o Google ligado, **a ordem das paradas, as previsões e o traçado vêm do Google**, que
+costuma conhecer melhor as ruas de cidades pequenas.
+
+**Quanto custa.** Cada rota é de um entregador, cobrada no SKU *Route Optimization – Single
+Vehicle Routing*, **por parada** (não por rota): **5.000 paradas grátis por mês**. Recalcular uma
+rota conta de novo as paradas pendentes. O RotaFácil conta as paradas enviadas no mês
+(tabela `google_usage`) e, ao chegar em `GOOGLE_MAX_STOPS_MONTH` (padrão 5000), volta sozinho
+para VROOM/OSRM ou o otimizador embutido. Se o Google falhar, acontece o mesmo.
+
+**Links não gastam nada.** Links do Google Maps (inclusive `maps.app.goo.gl`), pinos do WhatsApp
+e coordenadas são convertidos em latitude/longitude no próprio servidor e salvos no banco.
+Só endereço escrito usa geocodificação: pelo Google se houver `GOOGLE_MAPS_API_KEY`
+(10.000 grátis por mês), senão pelo Nominatim.
+
+**Como ligar:**
+
+1. No [Google Cloud Console](https://console.cloud.google.com/), crie um projeto e ative o faturamento
+   (é exigido mesmo dentro da faixa grátis). Em *Faturamento → Orçamentos e alertas*, crie um alerta
+   (ex.: US$ 1) para ser avisado de qualquer cobrança.
+2. Ative a **Route Optimization API** (e a **Geocoding API**, se quiser geocodificar endereços).
+3. Em *IAM → Contas de serviço*, crie uma conta com o papel **Route Optimization Editor**
+   e baixe uma chave JSON.
+4. Na VPS, no `.env`: `GOOGLE_SERVICE_ACCOUNT_JSON=` com o conteúdo do JSON (de preferência em base64:
+   `base64 -w0 conta.json`). Opcional: `GOOGLE_MAPS_API_KEY=` para endereços em texto
+   (restrinja a chave à Geocoding API).
+5. Reinicie a API. Ao gerar uma rota, o painel mostra "Google Maps, distâncias reais pelas ruas".
 
 ## Link do destinatário (o cliente marca onde quer receber)
 

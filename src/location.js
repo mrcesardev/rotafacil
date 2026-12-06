@@ -76,11 +76,46 @@ async function resolveShortLink(url, { fetchImpl = fetch, maxHops = 5 } = {}) {
   return current;
 }
 
+/**
+ * Geocoding do Google (só endereços em texto; links e pinos do WhatsApp já trazem
+ * as coordenadas e não gastam nada). Faixa grátis: 10.000 consultas por mês.
+ */
+async function searchGoogle(address, { fetchImpl = fetch, limit = 1 } = {}) {
+  const params = new URLSearchParams({
+    address,
+    key: process.env.GOOGLE_MAPS_API_KEY,
+    language: 'pt-BR',
+    region: process.env.GEOCODE_COUNTRY || 'br',
+    components: `country:${(process.env.GEOCODE_COUNTRY || 'br').toUpperCase()}`,
+  });
+  const res = await fetchImpl(`https://maps.googleapis.com/maps/api/geocode/json?${params}`, {
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) throw new Error(`Google Geocoding respondeu ${res.status}`);
+  const body = await res.json();
+  if (body.status === 'ZERO_RESULTS') return [];
+  if (body.status !== 'OK') throw new Error(`Google Geocoding: ${body.status} ${body.error_message || ''}`.trim());
+  return body.results.slice(0, limit).map((h) => ({
+    lat: h.geometry.location.lat, lng: h.geometry.location.lng, address: h.formatted_address,
+  }));
+}
+
 let lastNominatimCall = 0;
-/** Busca endereços no Nominatim (OpenStreetMap). Devolve até `limit` resultados. */
+/**
+ * Busca endereços: Google Geocoding se GOOGLE_MAPS_API_KEY estiver definida
+ * (com o Nominatim como reserva), senão Nominatim (OpenStreetMap).
+ * Devolve até `limit` resultados.
+ */
 async function searchAddress(address, { fetchImpl = fetch, limit = 1 } = {}) {
-  const base = process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org';
   if (process.env.GEOCODING === 'off') return [];
+  if (process.env.GOOGLE_MAPS_API_KEY) {
+    try {
+      return await searchGoogle(address, { fetchImpl, limit });
+    } catch (e) {
+      console.warn(`[geocode] ${e.message}; usando Nominatim.`);
+    }
+  }
+  const base = process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org';
   // política do Nominatim público: no máximo 1 requisição por segundo
   const wait = lastNominatimCall + 1100 - Date.now();
   lastNominatimCall = Math.max(Date.now(), lastNominatimCall + 1100);

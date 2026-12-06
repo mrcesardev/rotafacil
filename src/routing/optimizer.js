@@ -1,6 +1,7 @@
 'use strict';
 const { buildMatrix } = require('./matrix');
 const heuristic = require('./heuristic');
+const google = require('./google');
 
 /**
  * Otimiza a ordem das paradas de UM entregador, saindo de onde ele está.
@@ -11,9 +12,28 @@ const heuristic = require('./heuristic');
  * @param {{id:number,lat:number,lng:number}[]} p.stops
  * @param {boolean} p.returnToStart  volta ao ponto de partida no fim
  * @param {number} p.serviceSeconds  tempo parado em cada entrega
+ * @param {object} [p.db]  banco, para controlar a cota mensal do Google
  */
-async function planRoute({ start, stops, returnToStart = false, serviceSeconds = 180 }) {
+async function planRoute({ start, stops, returnToStart = false, serviceSeconds = 180, db = null }) {
   if (!stops.length) throw new Error('Nenhuma entrega pendente com localização para este entregador.');
+
+  // 1º Google Route Optimization (se configurado e dentro da cota do mês)
+  if (google.isEnabled()) {
+    let reserved = false;
+    try {
+      reserved = await google.reserveQuota(db, stops.length);
+      if (!reserved) {
+        console.warn('[optimizer] cota mensal do Google atingida; usando VROOM/otimizador embutido.');
+      } else {
+        const r = await google.optimizeRoute({ start, stops, returnToStart, serviceSeconds });
+        return { engine: 'google', matrixSource: 'google', ...r };
+      }
+    } catch (e) {
+      console.warn(`[optimizer] Google indisponível (${e.message}); usando VROOM/otimizador embutido.`);
+      // falhou: as paradas não foram cobradas, devolve à cota
+      if (reserved) await google.releaseQuota(db, stops.length).catch(() => {});
+    }
+  }
 
   const matrix = await buildMatrix([start, ...stops]);
   const n = stops.length;
