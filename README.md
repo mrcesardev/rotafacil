@@ -238,7 +238,12 @@ Os preços ficam em `src/billing.js` (ou em `PLAN_PRICES`).
 - **Teste grátis de 7 dias**, com tudo do Pro, sem cartão. Quem assina durante o teste só paga a primeira fatura no último dia do teste.
 - **Quando o teste acaba sem assinatura** (ou 7 dias depois de uma fatura vencida), a conta fica **bloqueada para novas operações**: não dá para lançar entregas, cadastrar entregadores nem gerar rotas (a API responde `402`). O histórico, os relatórios e as planilhas continuam abertos, e os links que entregador e cliente já receberam continuam funcionando. Localizações recebidas pelo WhatsApp continuam virando entregas, para nenhum pedido se perder.
 - **Primeira fatura** (Pix/boleto): 3 dias de folga depois do fim do teste para compensar.
-- **Trocar de plano** atualiza a assinatura e as faturas em aberto. Para baixar de plano, o número de entregadores ativos precisa caber no novo limite.
+- **Trocar de plano** depende de haver um período já pago:
+  - sem nada pago ainda (teste ou primeira fatura em aberto): troca na hora e a fatura em aberto é atualizada;
+  - **upgrade** com o mês pago: gera uma cobrança avulsa com a diferença proporcional aos dias que faltam (mínimo de R$ 5, que é o mínimo do Asaas). O plano maior só entra quando o webhook confirma o pagamento; aí a assinatura passa a cobrar o valor novo;
+  - **downgrade** com o mês pago: o plano atual vale até o fim do período pago, a assinatura já passa a cobrar o valor menor e o plano menor entra na virada;
+  - com fatura vencida a troca fica bloqueada até regularizar.
+  Para baixar de plano, o número de entregadores ativos precisa caber no novo limite.
 - **Cancelar**: apaga a assinatura no Asaas; o acesso continua até o fim do período pago.
 - Uma faixa no topo do painel avisa quando o teste está acabando (3 dias), a fatura está pendente ou atrasada e quando a conta está bloqueada.
 - O CPF/CNPJ vai direto para o Asaas e **não fica no nosso banco**.
@@ -256,7 +261,7 @@ node test/fake-asaas.js 4010 &
 ASAAS_API_KEY=teste ASAAS_API_URL=http://localhost:4010/v3 ASAAS_WEBHOOK_TOKEN=tok npm start
 ```
 
-> Todas as chamadas ao Asaas ficam em `asaasClient()` (`src/billing.js`): `POST /customers`, `POST /subscriptions` (`billingType: UNDEFINED`, `cycle: MONTHLY`), `PUT /subscriptions/{id}` com `updatePendingPayments`, `DELETE /subscriptions/{id}` e `GET /subscriptions/{id}/payments`. Confira no sandbox antes de ir para produção.
+> Todas as chamadas ao Asaas ficam em `asaasClient()` (`src/billing.js`): `POST /customers`, `POST /subscriptions` (`billingType: UNDEFINED`, `cycle: MONTHLY`), `PUT /subscriptions/{id}` com `updatePendingPayments`, `DELETE /subscriptions/{id}`, `POST /payments` e `DELETE /payments/{id}` (cobrança avulsa do upgrade, com `externalReference` `org:<id>:upgrade:<plano>`) e `GET /subscriptions/{id}/payments`. Confira no sandbox antes de ir para produção.
 
 ## Coleta de dados e painel admin
 

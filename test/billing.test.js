@@ -9,6 +9,7 @@ const { createFakeAsaas } = require('./fake-asaas');
 const B = require('../src/billing');
 const { createApp } = require('../src/server');
 const { createTestDb } = require('./helpers');
+const { todayIn } = require('../src/domain');
 
 /* ---------- regras puras ---------- */
 const H = 3600 * 1000;
@@ -65,6 +66,25 @@ test('situação da conta: teste, bloqueio, carência, cancelamento e isenção'
     const s = B.billingState(org({ trial_ends_at: new Date(+NOW - H) }), NOW);
     assert.deepStrictEqual([s.state, s.can_operate, s.enforced, s.driver_limit], ['bloqueado', true, false, null]);
   } finally { if (key) process.env.ASAAS_API_KEY = key; }
+});
+
+test('upgrade proporcional e downgrade agendado: regras puras', () => {
+  // 49 -> 99 com 15 dias restantes (contando hoje): 50 * 15/30 = 25
+  assert.strictEqual(B.upgradeCharge(49, 99, '2026-12-10', '2026-12-24'), 25);
+  // período inteiro pela frente: no máximo a diferença do mês
+  assert.strictEqual(B.upgradeCharge(49, 99, '2026-12-10', '2027-01-09'), 50);
+  // último dia: o mínimo do Asaas (R$ 5)
+  assert.strictEqual(B.upgradeCharge(49, 99, '2026-12-10', '2026-12-10'), 5);
+  assert.strictEqual(B.upgradeCharge(99, 199, '2026-12-10', '2026-12-16'), 23.33);
+
+  const o = { plan: 'pro', next_plan: 'basico', paid_until: '2026-12-20' };
+  assert.strictEqual(B.effectivePlan(o, '2026-12-20'), 'pro', 'downgrade só depois do período pago');
+  assert.strictEqual(B.effectivePlan(o, '2026-12-21'), 'basico');
+  process.env.BILLING_ENFORCE = '1';
+  try {
+    const s = B.billingState({ ...base, ...o, subscription_status: 'active', trial_ends_at: new Date(+NOW - 60 * 24 * H) }, NOW);
+    assert.deepStrictEqual([s.plan, s.driver_limit, s.next_plan, s.next_plan_from], ['pro', 10, 'basico', '2026-12-21']);
+  } finally { delete process.env.BILLING_ENFORCE; }
 });
 
 /* ---------- fluxo completo pela API, com Asaas de mentira ---------- */
@@ -145,28 +165,88 @@ test('assinatura: teste, bloqueio, assinar, webhook, limite, troca, atraso e can
 
   // webhook: token errado é recusado; pagamento confirmado ativa a assinatura
   assert.strictEqual((await hook({ id: 'evt_1', event: 'PAYMENT_RECEIVED' }, 'errado')).status, 401);
-  const pay = { object: 'payment', id: 'pay_1', subscription: row.asaas_subscription_id, value: sub.value, status: 'RECEIVED', dueDate: '2026-12-10', externalReference: `org:${row.id}` };
+  const today = todayIn('America/Sao_Paulo');
+  const monthEnd = async (d) => (await db.one(`SELECT ($1::date + interval '1 month' - interval '1 day')::date::text AS d`, [d])).d;
+  const plusDays = async (d, n) => (await db.one('SELECT ($1::date + $2::int)::text AS d', [d, n])).d;
+  const paidUntil = await monthEnd(today);
+  const pay = { object: 'payment', id: 'pay_1', subscription: row.asaas_subscription_id, value: sub.value, status: 'RECEIVED', dueDate: today, externalReference: `org:${row.id}` };
   assert.strictEqual((await hook({ id: 'evt_1', event: 'PAYMENT_RECEIVED', payment: pay })).status, 200);
   assert.strictEqual((await hook({ id: 'evt_1', event: 'PAYMENT_RECEIVED', payment: pay })).status, 200, 'reentrega aceita');
   assert.strictEqual((await db.one('SELECT count(*)::int AS n FROM billing_events')).n, 1, 'mas gravada uma vez só');
   let o = await db.one('SELECT subscription_status, paid_until::text FROM organizations');
-  assert.deepStrictEqual([o.subscription_status, o.paid_until], ['active', '2027-01-09']);
+  assert.deepStrictEqual([o.subscription_status, o.paid_until], ['active', paidUntil]);
 
   // plano Básico: até 2 entregadores
   for (const n of ['A', 'B']) assert.strictEqual((await call('/api/drivers', { method: 'POST', body: { name: n } })).status, 201);
   r = await call('/api/drivers', { method: 'POST', body: { name: 'C' } });
   assert.deepStrictEqual([r.status, r.data.code], [402, 'driver_limit']);
 
-  // trocar para o Pro: atualiza a assinatura (e as faturas em aberto)
+  // upgrade com o mês pago: gera cobrança avulsa proporcional e NÃO libera o plano antes do pagamento
+  const P = B.plans();
+  const charge = B.upgradeCharge(P.basico.price, P.pro.price, today, paidUntil);
   r = await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'pro' } });
-  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.data));
+  assert.deepStrictEqual([r.data.upgrade, r.data.value], [true, charge]);
+  assert.match(r.data.invoice_url, /^https:\/\//);
+  assert.ok(!fake.calls.some((c) => c.method === 'PUT'), 'assinatura não muda antes do pagamento');
+  const avulsa = [...fake.single.values()][0];
+  assert.deepStrictEqual([avulsa.value, avulsa.dueDate, avulsa.billingType, avulsa.externalReference], [charge, today, 'UNDEFINED', `org:${row.id}:upgrade:pro`]);
+  b = (await call('/api/billing')).data;
+  assert.deepStrictEqual([b.plan, b.driver_limit, b.pending_upgrade.plan, b.pending_upgrade.value], ['basico', 2, 'pro', charge]);
+  assert.strictEqual((await call('/api/drivers', { method: 'POST', body: { name: 'C' } })).status, 402, 'ainda no Básico');
+  // pedir de novo devolve a mesma cobrança
+  r = await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'pro' } });
+  assert.strictEqual(r.data.invoice_url, avulsa.invoiceUrl);
+  assert.strictEqual(fake.single.size, 1);
+
+  // pagou a diferença: plano Pro liberado, assinatura passa a cobrar o Pro, período pago não muda
+  const upPay = { object: 'payment', id: avulsa.id, value: charge, status: 'RECEIVED', dueDate: today, externalReference: avulsa.externalReference };
+  await hook({ id: 'evt_up', event: 'PAYMENT_RECEIVED', payment: upPay });
+  o = await db.one('SELECT plan, subscription_status, paid_until::text, upgrade_plan FROM organizations');
+  assert.deepStrictEqual([o.plan, o.subscription_status, o.paid_until, o.upgrade_plan], ['pro', 'active', paidUntil, null]);
   const upd = fake.calls.find((c) => c.method === 'PUT');
-  assert.deepStrictEqual([upd.body.value, upd.body.updatePendingPayments], [B.plans().pro.price, true]);
+  assert.deepStrictEqual([upd.path, upd.body.value, upd.body.updatePendingPayments], [`/subscriptions/${row.asaas_subscription_id}`, P.pro.price, true]);
   assert.strictEqual((await call('/api/drivers', { method: 'POST', body: { name: 'C' } })).status, 201);
   // voltar ao Básico com 3 entregadores: recusado
   r = await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'basico' } });
   assert.strictEqual(r.status, 400);
   assert.match(r.data.error, /3 entregadores/);
+
+  // downgrade: Pro continua até o fim do período pago; a próxima mensalidade já vem menor
+  await db.query(`UPDATE drivers SET archived_at = now() WHERE name = 'C'`);
+  const puts = () => fake.calls.filter((c) => c.method === 'PUT').map((c) => c.body.value);
+  r = await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'basico' } });
+  assert.deepStrictEqual([r.status, r.data.scheduled, r.data.starts], [200, true, await plusDays(paidUntil, 1)]);
+  assert.strictEqual(puts().at(-1), P.basico.price);
+  b = (await call('/api/billing')).data;
+  assert.deepStrictEqual([b.plan, b.driver_limit, b.next_plan], ['pro', 10, 'basico']);
+  // desistiu: volta a cobrar o Pro
+  r = await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'pro' } });
+  assert.deepStrictEqual([r.status, r.data.kept], [200, true]);
+  assert.strictEqual(puts().at(-1), P.pro.price);
+  assert.strictEqual((await call('/api/billing')).data.next_plan, null);
+  r = await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'pro' } });
+  assert.strictEqual(r.status, 400, 'agora sim já é o plano');
+  // agenda de novo e o próximo mês é pago: o Básico entra
+  await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'basico' } });
+  const nextDue = await plusDays(paidUntil, 1);
+  await hook({ id: 'evt_next', event: 'PAYMENT_RECEIVED', payment: { ...pay, id: 'pay_next', value: P.basico.price, dueDate: nextDue } });
+  o = await db.one('SELECT plan, next_plan, paid_until::text FROM organizations');
+  assert.deepStrictEqual([o.plan, o.next_plan, o.paid_until], ['basico', null, await monthEnd(nextDue)]);
+  // volta ao Pro para o resto do fluxo (pagando a diferença)
+  r = await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'pro' } });
+  assert.strictEqual(r.data.upgrade, true);
+  // a cobrança do upgrade venceu sem pagamento: some a pendência, a assinatura não fica atrasada
+  const up2 = [...fake.single.values()].at(-1);
+  await hook({ id: 'evt_up2', event: 'PAYMENT_OVERDUE', payment: { object: 'payment', id: up2.id, status: 'OVERDUE', dueDate: today, externalReference: up2.externalReference } });
+  o = await db.one('SELECT plan, subscription_status, upgrade_plan FROM organizations');
+  assert.deepStrictEqual([o.plan, o.subscription_status, o.upgrade_plan], ['basico', 'active', null]);
+  r = await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'pro' } });
+  const up3 = [...fake.single.values()].at(-1);
+  await hook({ id: 'evt_up3', event: 'PAYMENT_CONFIRMED', payment: { object: 'payment', id: up3.id, status: 'CONFIRMED', dueDate: today, externalReference: up3.externalReference } });
+  await db.query(`UPDATE drivers SET archived_at = NULL WHERE name = 'C'`);
+  assert.strictEqual((await db.one('SELECT plan FROM organizations')).plan, 'pro');
+  const finalPaidUntil = await monthEnd(nextDue);
 
   // faturas vêm do Asaas
   const inv = (await call('/api/billing/invoices')).data;
@@ -174,15 +254,18 @@ test('assinatura: teste, bloqueio, assinar, webhook, limite, troca, atraso e can
   assert.deepStrictEqual([inv[0].status_label, inv[0].value], ['Aguardando pagamento', B.plans().pro.price]);
 
   // atraso: continua operando durante a carência
-  await hook({ id: 'evt_2', event: 'PAYMENT_OVERDUE', payment: { ...pay, id: 'pay_2', status: 'OVERDUE', dueDate: '2027-01-10' } });
+  await hook({ id: 'evt_2', event: 'PAYMENT_OVERDUE', payment: { ...pay, id: 'pay_2', status: 'OVERDUE', dueDate: await plusDays(finalPaidUntil, 1) } });
   b = (await call('/api/billing')).data;
-  assert.deepStrictEqual([b.state, b.until], ['atrasado', '2027-01-16']);
+  assert.deepStrictEqual([b.state, b.until], ['atrasado', await plusDays(finalPaidUntil, 7)]);
+  // com fatura vencida não dá para trocar de plano
+  r = await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'empresa' } });
+  assert.deepStrictEqual([r.status, /vencida/.test(r.data.error)], [400, true]);
 
   // cancelar: apaga no Asaas, acesso até o fim do período pago
   r = await call('/api/billing/cancel', { method: 'POST' });
   assert.strictEqual(r.status, 200);
   assert.ok(fake.calls.some((c) => c.method === 'DELETE'));
-  assert.deepStrictEqual([r.data.state, r.data.until], ['cancelado', '2027-01-09']);
+  assert.deepStrictEqual([r.data.state, r.data.until], ['cancelado', finalPaidUntil]);
   // evento de uma assinatura antiga não reativa a conta
   await hook({ id: 'evt_3', event: 'PAYMENT_RECEIVED', payment: { ...pay, id: 'pay_x', subscription: 'sub_antiga' } });
   assert.strictEqual((await db.one('SELECT subscription_status FROM organizations')).subscription_status, 'canceled');

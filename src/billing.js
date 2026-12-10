@@ -37,8 +37,32 @@ class BillingError extends Error {
   constructor(status, message, code) { super(message); this.status = status; this.code = code; }
 }
 
+const MIN_CHARGE = 5; // menor cobrança avulsa que o Asaas aceita (R$)
+const PERIOD_DAYS = 30; // base do cálculo proporcional
+
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const isoDate = (d) => (d == null ? null : (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10)));
+
+const daysBetween = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
+
+/** Plano em vigor: um downgrade agendado (next_plan) só vale depois do período pago. */
+function effectivePlan(org, today) {
+  const paidUntil = isoDate(org.paid_until);
+  if (org.next_plan && paidUntil && today > paidUntil) return org.next_plan;
+  return org.plan;
+}
+
+/**
+ * Valor da cobrança avulsa de um upgrade: a diferença de preço proporcional aos
+ * dias que faltam do período pago (contando hoje), com o mínimo do Asaas e
+ * nunca mais que a diferença do mês inteiro.
+ */
+function upgradeCharge(curPrice, newPrice, today, paidUntil) {
+  const diff = newPrice - curPrice;
+  const days = Math.min(PERIOD_DAYS, Math.max(1, daysBetween(today, paidUntil) + 1));
+  const v = Math.round((diff * days * 100) / PERIOD_DAYS) / 100;
+  return Math.min(diff, Math.max(MIN_CHARGE, v));
+}
 
 /**
  * Situação da conta. `state`: isento | teste | aguardando | ativo | atrasado | cancelado | bloqueado.
@@ -67,15 +91,18 @@ function billingState(org, now = new Date()) {
   } else if (inTrial) { state = 'teste'; until = trialEndDay; } else state = 'bloqueado';
 
   const P = plans();
-  const planLimit = org.plan ? P[org.plan].drivers : null;
+  const plan = effectivePlan(org, today);
+  const planLimit = plan ? P[plan].drivers : null;
   let driverLimit;
   if (state === 'isento' || !enforced()) driverLimit = null;
-  else if (state === 'teste' || state === 'aguardando') driverLimit = org.plan && planLimit === null ? null : Math.max(TRIAL_DRIVERS, planLimit || 0);
-  else driverLimit = org.plan ? planLimit : TRIAL_DRIVERS;
+  else if (state === 'teste' || state === 'aguardando') driverLimit = plan && planLimit === null ? null : Math.max(TRIAL_DRIVERS, planLimit || 0);
+  else driverLimit = plan ? planLimit : TRIAL_DRIVERS;
 
   const daysLeft = Math.max(0, Math.ceil((trialEnd - now) / 86400000));
+  const nextPlan = org.next_plan && org.next_plan !== plan ? org.next_plan : null;
   return {
-    state, plan: org.plan, subscription_status: st, paid_until: paidUntil, until,
+    state, plan, subscription_status: st,
+    next_plan: nextPlan, next_plan_from: nextPlan && paidUntil ? addDays(paidUntil, 1) : null, paid_until: paidUntil, until,
     trial_ends_at: org.trial_ends_at, trial_days_left: inTrial ? daysLeft : 0,
     can_operate: !enforced() || state !== 'bloqueado',
     driver_limit: driverLimit, enforced: enforced(), configured: configured(),
@@ -133,6 +160,8 @@ function asaasClient() {
     createSubscription: (s) => call('POST', '/subscriptions', s),
     updateSubscription: (id, s) => call('PUT', `/subscriptions/${encodeURIComponent(id)}`, s),
     deleteSubscription: (id) => call('DELETE', `/subscriptions/${encodeURIComponent(id)}`),
+    createPayment: (p) => call('POST', '/payments', p),
+    deletePayment: (id) => call('DELETE', `/payments/${encodeURIComponent(id)}`),
     subscriptionPayments: (id) => call('GET', `/subscriptions/${encodeURIComponent(id)}/payments?limit=24`),
   };
 }
@@ -153,6 +182,10 @@ function register(app, db, { wrap, requireAuth, requireOwner }) {
     res.json({
       ...billingState(req.org), plans: plans(), drivers: await countDrivers(db, req.org.id), trial_days: TRIAL_DAYS,
       has_customer: !!req.org.asaas_customer_id,
+      in_paid_period: !!req.org.paid_until && req.org.subscription_status !== 'overdue' && isoDate(req.org.paid_until) >= todayIn(req.org.timezone),
+      pending_upgrade: req.org.upgrade_plan ? {
+        plan: req.org.upgrade_plan, value: Number(req.org.upgrade_value), invoice_url: req.org.upgrade_invoice_url,
+      } : null,
       subscription_live: !!req.org.asaas_subscription_id && ['pending', 'active', 'overdue'].includes(req.org.subscription_status),
     });
   }));
@@ -181,12 +214,7 @@ function register(app, db, { wrap, requireAuth, requireOwner }) {
     const description = `RotaFácil — plano ${plan.name}`;
     const live = org.asaas_subscription_id && ['pending', 'active', 'overdue'].includes(org.subscription_status);
 
-    if (live) {
-      if (org.plan === planKey) throw new BillingError(400, 'Este já é o seu plano.');
-      await asaas.updateSubscription(org.asaas_subscription_id, { value: plan.price, description, updatePendingPayments: true });
-      await db.query('UPDATE organizations SET plan = $2 WHERE id = $1', [org.id, planKey]);
-      return res.json({ ok: true, changed: true, plan: planKey });
-    }
+    if (live) return res.json(await changePlan(db, asaas, org, planKey));
 
     let customerId = org.asaas_customer_id;
     if (!customerId) {
@@ -240,6 +268,78 @@ function register(app, db, { wrap, requireAuth, requireOwner }) {
   }));
 }
 
+const CLEAR_UPGRADE = 'upgrade_plan = NULL, upgrade_payment_id = NULL, upgrade_value = NULL, upgrade_invoice_url = NULL';
+
+/** Cancela no Asaas a cobrança de um upgrade que não foi pago (se houver). */
+async function dropUpgrade(asaas, org) {
+  if (!org.upgrade_payment_id) return;
+  try { await asaas.deletePayment(org.upgrade_payment_id); } catch { /* já paga ou já removida */ }
+}
+
+/**
+ * Troca de plano com assinatura em andamento.
+ *  - Nada pago ainda (1ª fatura em aberto): troca na hora e ajusta a fatura.
+ *  - Período pago, upgrade: cobrança avulsa proporcional; o plano entra quando
+ *    o pagamento é confirmado (webhook).
+ *  - Período pago, downgrade: a assinatura já passa a cobrar o valor menor e o
+ *    plano menor entra quando o período pago acabar.
+ *  - Fatura vencida: regularize antes.
+ */
+async function changePlan(db, asaas, org, planKey) {
+  const P = plans();
+  const plan = P[planKey];
+  const today = todayIn(org.timezone);
+  const paidUntil = isoDate(org.paid_until);
+  const current = effectivePlan(org, today);
+  const cur = P[current];
+  const desc = (p) => `RotaFácil — plano ${p.name}`;
+
+  if (org.subscription_status === 'overdue') {
+    throw new BillingError(400, 'Há uma fatura vencida. Pague-a antes de trocar de plano.');
+  }
+  if (!paidUntil || paidUntil < today) {
+    if (current === planKey) throw new BillingError(400, 'Este já é o seu plano.');
+    await asaas.updateSubscription(org.asaas_subscription_id, { value: plan.price, description: desc(plan), updatePendingPayments: true });
+    await dropUpgrade(asaas, org);
+    await db.query(`UPDATE organizations SET plan = $2, next_plan = NULL, ${CLEAR_UPGRADE} WHERE id = $1`, [org.id, planKey]);
+    return { ok: true, changed: true, plan: planKey };
+  }
+
+  if (planKey === current) {
+    if (!org.next_plan && !org.upgrade_plan) throw new BillingError(400, 'Este já é o seu plano.');
+    // desistiu de uma troca agendada ou de um upgrade ainda não pago
+    if (org.next_plan) await asaas.updateSubscription(org.asaas_subscription_id, { value: cur.price, description: desc(cur), updatePendingPayments: true });
+    await dropUpgrade(asaas, org);
+    await db.query(`UPDATE organizations SET plan = $2, next_plan = NULL, ${CLEAR_UPGRADE} WHERE id = $1`, [org.id, current]);
+    return { ok: true, kept: true, plan: current };
+  }
+
+  if (plan.price > cur.price) {
+    if (org.upgrade_plan === planKey && org.upgrade_payment_id) {
+      return { ok: true, upgrade: true, plan: planKey, value: Number(org.upgrade_value), invoice_url: org.upgrade_invoice_url, paid_until: paidUntil };
+    }
+    const value = upgradeCharge(cur.price, plan.price, today, paidUntil);
+    await dropUpgrade(asaas, org);
+    const [y, m, d] = paidUntil.split('-');
+    const pay = await asaas.createPayment({
+      customer: org.asaas_customer_id, billingType: 'UNDEFINED', value, dueDate: today,
+      description: `RotaFácil — mudança do plano ${cur.name} para o ${plan.name} (proporcional até ${d}/${m}/${y})`,
+      externalReference: `org:${org.id}:upgrade:${planKey}`,
+    });
+    await db.query(
+      'UPDATE organizations SET upgrade_plan = $2, upgrade_payment_id = $3, upgrade_value = $4, upgrade_invoice_url = $5 WHERE id = $1',
+      [org.id, planKey, pay.id, value, pay.invoiceUrl || null],
+    );
+    return { ok: true, upgrade: true, plan: planKey, value, invoice_url: pay.invoiceUrl || null, paid_until: paidUntil };
+  }
+
+  // downgrade
+  await asaas.updateSubscription(org.asaas_subscription_id, { value: plan.price, description: desc(plan), updatePendingPayments: true });
+  await dropUpgrade(asaas, org);
+  await db.query(`UPDATE organizations SET plan = $2, next_plan = $3, ${CLEAR_UPGRADE} WHERE id = $1`, [org.id, current, planKey]);
+  return { ok: true, scheduled: true, plan: planKey, starts: addDays(paidUntil, 1) };
+}
+
 const clip = (v, n) => (v == null ? '' : String(v).trim().slice(0, n));
 
 async function handleWebhook(db, body) {
@@ -249,10 +349,15 @@ async function handleWebhook(db, body) {
   const eventId = String(body.id || `${event}:${pay?.id || sub?.id || ''}:${pay?.status || ''}`);
   const subId = pay?.subscription || sub?.id || null;
   const ref = pay?.externalReference || sub?.externalReference || '';
+  const refMatch = /^org:(\d+)(?::upgrade:(basico|pro|empresa))?$/.exec(ref);
+  // cobrança avulsa de upgrade (não pertence à assinatura)
+  const upgradeTo = pay && !pay.subscription && refMatch?.[2] ? refMatch[2] : null;
+  let syncSubscription = null; // assinatura a ajustar no Asaas depois de gravar
 
+  const cols = 'id, subscription_status, asaas_subscription_id, upgrade_payment_id';
   await db.tx(async (q) => {
-    let org = subId ? await q.one('SELECT id, subscription_status, asaas_subscription_id FROM organizations WHERE asaas_subscription_id = $1', [subId]) : null;
-    if (!org && /^org:\d+$/.test(ref)) org = await q.one('SELECT id, subscription_status, asaas_subscription_id FROM organizations WHERE id = $1', [Number(ref.slice(4))]);
+    let org = subId ? await q.one(`SELECT ${cols} FROM organizations WHERE asaas_subscription_id = $1`, [subId]) : null;
+    if (!org && refMatch) org = await q.one(`SELECT ${cols} FROM organizations WHERE id = $1`, [Number(refMatch[1])]);
     const ins = await q.one(
       `INSERT INTO billing_events (event_id, event, org_id, payment_id, status, value, due_date)
        VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (event_id) DO NOTHING RETURNING id`,
@@ -263,9 +368,24 @@ async function handleWebhook(db, body) {
     // eventos de uma assinatura antiga (já trocada) não mexem na atual
     if (subId && org.asaas_subscription_id && subId !== org.asaas_subscription_id) return;
 
+    if (upgradeTo) {
+      if (event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED') {
+        await q.query(`UPDATE organizations SET plan = $2, next_plan = NULL, ${CLEAR_UPGRADE} WHERE id = $1`, [org.id, upgradeTo]);
+        if (org.asaas_subscription_id && ['pending', 'active', 'overdue'].includes(org.subscription_status)) {
+          syncSubscription = { id: org.asaas_subscription_id, plan: upgradeTo, orgId: org.id };
+        }
+      } else if (['PAYMENT_DELETED', 'PAYMENT_OVERDUE', 'PAYMENT_REFUNDED'].includes(event) && pay.id === org.upgrade_payment_id) {
+        await q.query(`UPDATE organizations SET ${CLEAR_UPGRADE} WHERE id = $1`, [org.id]);
+      }
+      return; // nunca mexe no status nem no período da assinatura
+    }
+
     if ((event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED') && pay?.dueDate) {
+      // pagamento de um período novo: um downgrade agendado entra em vigor
       await q.query(
         `UPDATE organizations SET subscription_status = CASE WHEN subscription_status = 'canceled' THEN 'canceled' ELSE 'active' END,
+                plan = CASE WHEN next_plan IS NOT NULL AND $2::date > COALESCE(paid_until, '1970-01-01') THEN next_plan ELSE plan END,
+                next_plan = CASE WHEN $2::date > COALESCE(paid_until, '1970-01-01') THEN NULL ELSE next_plan END,
                 paid_until = GREATEST(COALESCE(paid_until, '1970-01-01'), ($2::date + interval '1 month' - interval '1 day')::date)
          WHERE id = $1`,
         [org.id, pay.dueDate],
@@ -276,6 +396,16 @@ async function handleWebhook(db, body) {
       await q.query(`UPDATE organizations SET subscription_status = 'canceled' WHERE id = $1`, [org.id]);
     }
   });
+
+  // upgrade pago: as próximas mensalidades passam a ter o valor do plano novo
+  if (syncSubscription && configured()) {
+    const p = plans()[syncSubscription.plan];
+    try {
+      await asaasClient().updateSubscription(syncSubscription.id, { value: p.price, description: `RotaFácil — plano ${p.name}`, updatePendingPayments: true });
+    } catch (e) {
+      console.error(`[billing] upgrade da org ${syncSubscription.orgId} pago, mas a assinatura ${syncSubscription.id} não foi atualizada no Asaas: ${e.message}`);
+    }
+  }
 }
 
 /** Bloqueia operações quando o teste acabou e não há assinatura em dia. */
@@ -297,11 +427,11 @@ async function checkDriverLimit(db, org) {
   const n = await countDrivers(db, org.id);
   if (n >= b.driver_limit) {
     const P = plans();
-    const name = org.plan && (b.state === 'ativo' || b.state === 'atrasado' || b.state === 'cancelado') ? `do plano ${P[org.plan].name}` : 'do período de teste';
+    const name = b.plan && (b.state === 'ativo' || b.state === 'atrasado' || b.state === 'cancelado') ? `do plano ${P[b.plan].name}` : 'do período de teste';
     throw new BillingError(402, `Você chegou ao limite ${name} (${b.driver_limit} entregadores ativos). Troque de plano em Plano e cobrança ou arquive um entregador.`, 'driver_limit');
   }
 }
 
 module.exports = {
-  PLANS, plans, TRIAL_DAYS, billingState, validCpfCnpj, requireActive, checkDriverLimit, register, handleWebhook, BillingError, configured, enforced,
+  PLANS, plans, TRIAL_DAYS, billingState, effectivePlan, upgradeCharge, validCpfCnpj, requireActive, checkDriverLimit, register, handleWebhook, BillingError, configured, enforced,
 };
