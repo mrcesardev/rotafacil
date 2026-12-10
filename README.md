@@ -11,7 +11,7 @@ O painel tem um **menu lateral**, com uma página para cada função:
 
 | Menu | Endereço | O que tem |
 |---|---|---|
-| **Início** | `/` | Guia de **primeiros passos** para contas novas (o progresso vem dos dados da conta; dá para ocultar e reabrir em Configurações) e dashboard: números de hoje, progresso das rotas, o que precisa de atenção e gráficos do período (entregas por dia, pontualidade, entregas por entregador, km planejados), com comparação ao período anterior |
+| **Início** | `/painel` | Guia de **primeiros passos** para contas novas (o progresso vem dos dados da conta; dá para ocultar e reabrir em Configurações) e dashboard: números de hoje, progresso das rotas, o que precisa de atenção e gráficos do período (entregas por dia, pontualidade, entregas por entregador, km planejados), com comparação ao período anterior |
 | **Operação do dia** | `/operacao` | Mapa, entregadores, novas entregas, atribuição e geração das rotas (aceita `?filtro=pending\|unassigned\|noloc\|done` e `?data=AAAA-MM-DD`) |
 | **Entregas** | `/entregas` | Histórico de todos os dias: busca por cliente, telefone, endereço ou referência; filtros de período, situação e entregador; paginação e planilha. Os filtros ficam no endereço (`?de=&ate=&q=&situacao=&entregador=`), para compartilhar |
 | **Entregadores** | `/entregadores` | Cadastro e desempenho dos últimos 30 dias |
@@ -26,7 +26,9 @@ O painel tem um **menu lateral**, com uma página para cada função:
 
 No menu há também **Enviar sugestão**, para o usuário mandar uma ideia, um problema ou um elogio.
 
-O login fica em `/entrar`. Quem abre uma página sem estar logado é levado para lá e volta para a mesma página depois.
+A **página inicial** (`/`) é a apresentação do produto (landing page), com botões para entrar ou criar conta; quem já está logado vê "Abrir painel".
+
+O login fica em `/entrar` (`/entrar#criar-conta` abre direto no cadastro). Quem abre uma página sem estar logado é levado para lá e volta para a mesma página depois; sem página pedida, vai para o Início (`/painel`).
 
 ## Como funciona
 

@@ -77,6 +77,6 @@ $('depotFromInput').addEventListener('click', async () => {
 $('reopenGuide').addEventListener('click', async () => {
   try {
     await api('/api/onboarding', { method: 'PUT', body: { dismissed: false } });
-    location.href = '/';
+    location.href = '/painel';
   } catch (e) { toast(e.message, 'error'); }
 });

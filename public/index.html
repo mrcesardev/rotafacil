@@ -2,80 +2,331 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RotaFácil · Roteirizador de entregas para equipes com vários entregadores</title>
+  <meta name="description" content="Cole as localizações que chegam no WhatsApp e o RotaFácil divide as entregas entre os entregadores e monta a melhor ordem de cada rota. Menos quilômetros, menos tempo, menos combustível.">
+  <meta property="og:title" content="RotaFácil · Rotas de entrega prontas em minutos">
+  <meta property="og:description" content="Do WhatsApp para a rota: cada entregador recebe um link com o mapa, a ordem das paradas e a previsão de chegada.">
+  <meta property="og:type" content="website">
   <meta name="theme-color" content="#0f7b5f">
-  <title>Início · RotaFácil</title>
   <link rel="icon" href="/favicon.svg">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/landing.css">
 </head>
 <body>
-  <div class="shell">
-    <nav id="nav" class="nav" aria-label="Menu principal"></nav>
-    <main class="main">
-      <header class="pagebar" id="pagebar">
-        <h1 id="hello">Início</h1>
-        <div class="actions">
-          <a href="/operacao" class="btn primary small"><i data-icon="map"></i> <span class="hide-sm">Abrir operação do dia</span><span class="show-sm">Operação</span></a>
+  <a class="skip" href="#conteudo">Pular para o conteúdo</a>
+
+  <header class="top" id="top">
+    <div class="wrap top-row">
+      <a href="/" class="brand" aria-label="RotaFácil, página inicial"><span aria-hidden="true">🚚</span> RotaFácil</a>
+      <nav class="nav" id="nav" aria-label="Seções">
+        <a href="#como-funciona">Como funciona</a>
+        <a href="#recursos">Recursos</a>
+        <a href="#entregador">Entregador</a>
+        <a href="#cliente">Cliente</a>
+        <a href="#perguntas">Perguntas</a>
+        <a href="/entrar" class="nav-login" data-guest>Entrar na minha conta</a>
+      </nav>
+      <div class="top-actions" data-guest>
+        <a href="/entrar" class="btn ghost">Entrar</a>
+        <a href="/entrar#criar-conta" class="btn primary">Criar conta</a>
+      </div>
+      <div class="top-actions hidden" data-member>
+        <a href="/painel" class="btn primary">Abrir painel</a>
+      </div>
+      <button type="button" class="menu-btn" id="menuBtn" aria-controls="nav" aria-expanded="false" aria-label="Abrir menu">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Roteirizador para equipes de entrega</p>
+          <h1>Do WhatsApp para a rota certa, <span class="hl">em minutos</span>.</h1>
+          <p class="lead">
+            Cole as localizações que os clientes mandam no WhatsApp. O RotaFácil divide as entregas
+            entre os seus entregadores e monta a melhor ordem de cada rota, saindo de onde cada um está.
+          </p>
+          <div class="cta-row" data-guest>
+            <a href="/entrar#criar-conta" class="btn primary lg">Criar minha conta</a>
+            <a href="#como-funciona" class="btn ghost lg">Ver como funciona</a>
+          </div>
+          <div class="cta-row hidden" data-member>
+            <a href="/painel" class="btn primary lg">Abrir o painel</a>
+            <a href="/relatorios" class="btn ghost lg">Ver relatórios</a>
+          </div>
+          <ul class="checks">
+            <li>Menos quilômetros e menos combustível</li>
+            <li>Entregador sem instalar nada</li>
+            <li>Funciona com Google Maps e Waze</li>
+          </ul>
         </div>
-      </header>
 
-      <div class="page">
-        <section class="panel onboard" id="onboard" hidden aria-labelledby="onboardTitle"></section>
+        <div class="hero-visual" aria-hidden="true">
+          <div class="map-card">
+            <div class="map-head">
+              <span class="dot" style="background:#1f77b4"></span> Carlos · 7 entregas · 18,4 km · 1h12
+            </div>
+            <svg viewBox="0 0 420 300" class="map-svg">
+              <defs>
+                <pattern id="grid" width="42" height="42" patternUnits="userSpaceOnUse">
+                  <path d="M42 0H0V42" fill="none" class="street" stroke-width="1"/>
+                </pattern>
+              </defs>
+              <rect width="420" height="300" class="map-bg"/>
+              <rect width="420" height="300" fill="url(#grid)"/>
+              <path d="M0 120 L420 96" class="avenue"/>
+              <path d="M150 0 L176 300" class="avenue"/>
+              <path d="M0 250 C120 230 260 270 420 220" class="river"/>
+              <rect x="280" y="20" width="90" height="56" rx="10" class="park"/>
+              <path class="route" d="M48 214 L92 168 L150 160 L176 112 L236 98 L300 132 L340 190 L262 214"/>
+              <g class="depot"><circle cx="48" cy="214" r="14"/><text x="48" y="219">🏠</text></g>
+              <g class="pin done"><circle cx="92" cy="168" r="12"/><text x="92" y="172">1</text></g>
+              <g class="pin done"><circle cx="150" cy="160" r="12"/><text x="150" y="164">2</text></g>
+              <g class="pin next"><circle cx="176" cy="112" r="14"/><text x="176" y="117">3</text></g>
+              <g class="pin"><circle cx="236" cy="98" r="12"/><text x="236" y="102">4</text></g>
+              <g class="pin"><circle cx="300" cy="132" r="12"/><text x="300" y="136">5</text></g>
+              <g class="pin"><circle cx="340" cy="190" r="12"/><text x="340" y="194">6</text></g>
+              <g class="pin"><circle cx="262" cy="214" r="12"/><text x="262" y="218">7</text></g>
+            </svg>
+          </div>
 
-        <div class="section-title" style="margin-top:.2rem">Hoje <span id="todayLabel" style="text-transform:none;letter-spacing:0;font-weight:500"></span></div>
-        <div class="stats" id="todayStats"></div>
-
-        <div class="grid cols-3" style="margin-top:1rem">
-          <section class="panel">
-            <div class="panel-head"><h2>Rotas de hoje</h2><a href="/operacao">Ver no mapa →</a></div>
-            <p class="panel-sub">Progresso de cada entregador.</p>
-            <div id="todayRoutes"></div>
-          </section>
-          <section class="panel">
-            <div class="panel-head"><h2>Precisa de atenção</h2></div>
-            <p class="panel-sub">O que resolver para as entregas saírem certas.</p>
-            <ul class="alerts" id="alerts"></ul>
-          </section>
-        </div>
-
-        <div class="section-title">Desempenho
-          <div class="seg" id="period" role="group" aria-label="Período" style="text-transform:none;letter-spacing:0;font-weight:500">
-            <button type="button" data-p="7">7 dias</button>
-            <button type="button" data-p="30" class="active">30 dias</button>
-            <button type="button" data-p="month">Este mês</button>
+          <div class="phone">
+            <div class="phone-notch"></div>
+            <div class="phone-body">
+              <div class="phone-title">Rota de hoje</div>
+              <div class="stop done"><b>1</b><span>Padaria Central<small>✅ Entregue</small></span></div>
+              <div class="stop done"><b>2</b><span>Maria Souza<small>✅ Entregue</small></span></div>
+              <div class="stop next"><b>3</b><span>João · apto 32<small>➡️ Próxima · ≈ 14:20</small></span></div>
+              <div class="phone-btns"><span>Google Maps</span><span>Waze</span></div>
+              <div class="phone-btns"><span class="ok">Entregue</span><span class="bad">Falhou</span></div>
+            </div>
           </div>
         </div>
-        <p class="page-sub" id="periodLabel"></p>
-        <div class="stats" id="perfStats"></div>
+      </div>
+    </section>
 
-        <div class="grid cols-2" style="margin-top:1rem">
-          <section class="panel">
-            <div class="panel-head"><h2>Entregas por dia</h2><a href="/entregas" id="histLink">Ver entregas →</a></div>
-            <p class="panel-sub">Entregues, não entregues e pendentes em cada dia.</p>
-            <div id="chDaily"></div>
-          </section>
-          <section class="panel">
-            <div class="panel-head"><h2>Pontualidade</h2></div>
-            <p class="panel-sub">% das entregas feitas até 15 min depois da previsão.</p>
-            <div id="chOnTime"></div>
-          </section>
-          <section class="panel">
-            <div class="panel-head"><h2>Entregas por entregador</h2><a href="/relatorios">Relatório completo →</a></div>
-            <p class="panel-sub">Total no período. Clique num entregador para ver o desempenho dele.</p>
-            <div id="chDrivers"></div>
-          </section>
-          <section class="panel">
-            <div class="panel-head"><h2>Quilômetros planejados</h2></div>
-            <p class="panel-sub">Distância das rotas geradas, somando todos os entregadores.</p>
-            <div id="chKm"></div>
-          </section>
+    <!-- FORMATOS -->
+    <section class="strip" aria-label="Formatos aceitos">
+      <div class="wrap strip-row">
+        <span class="strip-label">Entende o que chega no WhatsApp:</span>
+        <span class="chip">📍 Localização compartilhada</span>
+        <span class="chip">Google Maps (link curto ou longo)</span>
+        <span class="chip">Waze</span>
+        <span class="chip">Apple Maps</span>
+        <span class="chip">OpenStreetMap</span>
+        <span class="chip">Coordenadas</span>
+        <span class="chip">Endereço em texto</span>
+      </div>
+    </section>
+
+    <!-- PROBLEMA -->
+    <section class="section">
+      <div class="wrap two-col">
+        <div>
+          <p class="eyebrow">O problema</p>
+          <h2>Montar rota na mão custa caro todo dia.</h2>
+        </div>
+        <div class="pains">
+          <div class="pain"><strong>Localizações espalhadas</strong><p>Cada cliente manda de um jeito: link, pino, endereço escrito. Organizar tudo leva tempo.</p></div>
+          <div class="pain"><strong>Ordem no improviso</strong><p>O entregador escolhe a sequência de cabeça, cruza a cidade duas vezes e gasta mais combustível.</p></div>
+          <div class="pain"><strong>Ninguém sabe onde está</strong><p>O cliente liga perguntando a previsão e o operador precisa ligar para o entregador.</p></div>
         </div>
       </div>
-    </main>
-  </div>
-  <script src="/common.js"></script>
-  <script src="/shell.js"></script>
-  <script src="/charts.js"></script>
-  <script src="/home.js"></script>
+    </section>
+
+    <!-- COMO FUNCIONA -->
+    <section class="section alt" id="como-funciona">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Como funciona</p>
+          <h2>Quatro passos, do pedido à entrega.</h2>
+        </div>
+        <ol class="steps">
+          <li>
+            <span class="step-n">1</span>
+            <h3>Cole as localizações</h3>
+            <p>Uma por linha, do jeito que chegaram no WhatsApp. O texto antes do link vira o nome do cliente. Confira e arraste o pino se precisar.</p>
+          </li>
+          <li>
+            <span class="step-n">2</span>
+            <h3>Distribua entre a equipe</h3>
+            <p>Escolha o entregador de cada entrega, ou marque várias e atribua de uma vez. Você decide quem leva o quê.</p>
+          </li>
+          <li>
+            <span class="step-n">3</span>
+            <h3>Gere as rotas</h3>
+            <p>O sistema calcula a melhor ordem de cada rota, saindo da posição de cada entregador, com distância, tempo e previsão de chegada.</p>
+          </li>
+          <li>
+            <span class="step-n">4</span>
+            <h3>Envie no WhatsApp</h3>
+            <p>Cada entregador recebe um link próprio com o mapa e as paradas. O link continua o mesmo quando a rota é recalculada.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- RECURSOS -->
+    <section class="section" id="recursos">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow">Recursos</p>
+          <h2>Tudo o que a operação precisa, sem complicar.</h2>
+        </div>
+        <div class="features">
+          <article class="feature">
+            <div class="ico">🧭</div>
+            <h3>Melhor ordem de entrega</h3>
+            <p>Otimização de rota com distâncias reais pelas ruas, para rodar menos e chegar antes.</p>
+          </article>
+          <article class="feature">
+            <div class="ico">👥</div>
+            <h3>Vários entregadores</h3>
+            <p>Uma rota por entregador, cada uma com sua cor no mapa e saindo de onde ele está.</p>
+          </article>
+          <article class="feature">
+            <div class="ico">🔁</div>
+            <h3>Recalcula no meio do dia</h3>
+            <p>O entregador toca em "Recalcular a partir de onde estou" e as paradas pendentes são reordenadas.</p>
+          </article>
+          <article class="feature">
+            <div class="ico">📌</div>
+            <h3>Cliente marca o local</h3>
+            <p>Mande um link e o próprio cliente marca a entrada certa no mapa e escreve a referência.</p>
+          </article>
+          <article class="feature">
+            <div class="ico">⭐</div>
+            <h3>Clientes recorrentes</h3>
+            <p>O local confirmado fica salvo. No próximo pedido, é só buscar pelo nome ou telefone.</p>
+          </article>
+          <article class="feature">
+            <div class="ico">📊</div>
+            <h3>Relatórios por entregador</h3>
+            <p>Entregas, taxa de sucesso, km planejados, pontualidade e exportação em planilha (CSV).</p>
+          </article>
+          <article class="feature">
+            <div class="ico">🎯</div>
+            <h3>Corrige pinos errados</h3>
+            <p>Entregas marcadas longe do pino aparecem para revisão, e o local corrigido vale para os próximos pedidos.</p>
+          </article>
+          <article class="feature">
+            <div class="ico">🔒</div>
+            <h3>Dados protegidos</h3>
+            <p>Cada empresa só vê os próprios dados. O cliente aceita o uso dos dados (LGPD) ao marcar o local.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ENTREGADOR -->
+    <section class="section alt" id="entregador">
+      <div class="wrap two-col center">
+        <div>
+          <p class="eyebrow">Para o entregador</p>
+          <h2>Um link no WhatsApp. Sem app, sem login.</h2>
+          <ul class="list">
+            <li><strong>Mapa e ordem das paradas</strong> com a próxima entrega em destaque.</li>
+            <li><strong>Previsão de chegada</strong> em cada parada.</li>
+            <li><strong>Um toque para navegar</strong> pelo Google Maps ou Waze até o cliente.</li>
+            <li><strong>Entregue / Não entregue</strong> com o motivo, e o painel atualiza.</li>
+            <li><strong>WhatsApp do cliente</strong> a um toque, se o operador cadastrou o telefone.</li>
+          </ul>
+        </div>
+        <div class="quote-card">
+          <div class="msg in">Bom dia! Sua rota de hoje: 8 entregas · 22 km<br><u>rotafacil…/e/a8F3…</u></div>
+          <div class="msg out">Beleza, saindo agora 👍</div>
+          <div class="msg in">Rota recalculada a partir de onde você está.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CLIENTE -->
+    <section class="section" id="cliente">
+      <div class="wrap two-col center reverse">
+        <div class="track-card">
+          <div class="track-title">Seu pedido</div>
+          <div class="track-step ok">Local confirmado</div>
+          <div class="track-step ok">Saiu para entrega com Carlos</div>
+          <div class="track-step now">Faltam 2 entregas antes da sua · previsão ≈ 14:20</div>
+          <div class="track-step">Entregue</div>
+        </div>
+        <div>
+          <p class="eyebrow">Para o seu cliente</p>
+          <h2>Ele marca onde quer receber e acompanha a entrega.</h2>
+          <p class="muted-p">
+            Em vez de pedir a localização, mande um link único. O cliente usa o GPS do celular, busca o endereço
+            ou toca no mapa, ajusta o pino até a entrada certa e escreve a referência. Pelo mesmo link ele vê
+            quando a encomenda saiu, quantas entregas faltam antes da dele e a previsão de chegada.
+          </p>
+          <p class="muted-p">O cliente não vê observações internas nem as outras paradas da rota.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- PERGUNTAS -->
+    <section class="section alt" id="perguntas">
+      <div class="wrap narrow">
+        <div class="section-head">
+          <p class="eyebrow">Perguntas frequentes</p>
+          <h2>Dúvidas comuns</h2>
+        </div>
+        <div class="faq">
+          <details>
+            <summary>O entregador precisa instalar algum aplicativo?</summary>
+            <p>Não. Ele recebe um link pelo WhatsApp e abre no navegador do celular. Para navegar até cada parada, usa o Google Maps ou o Waze, que ele já tem.</p>
+          </details>
+          <details>
+            <summary>O RotaFácil guia curva a curva, como um GPS?</summary>
+            <p>O RotaFácil define a melhor ordem das paradas e mostra a rota no mapa. A navegação até cada parada abre no Google Maps ou no Waze com um toque.</p>
+          </details>
+          <details>
+            <summary>E se o cliente mandar só o endereço escrito?</summary>
+            <p>O sistema encontra o endereço no mapa. Confira o pino e arraste se precisar. Para evitar erro, você também pode mandar o link para o próprio cliente marcar o local.</p>
+          </details>
+          <details>
+            <summary>Dá para mudar a rota no meio do dia?</summary>
+            <p>Sim. O operador pode gerar a rota de novo, e o entregador pode recalcular a partir de onde está. O link enviado continua o mesmo.</p>
+          </details>
+          <details>
+            <summary>Posso ter mais de um operador?</summary>
+            <p>Sim. A conta da empresa pode ter vários usuários, e o dono da conta gerencia a equipe.</p>
+          </details>
+          <details>
+            <summary>Os dados dos meus clientes ficam seguros?</summary>
+            <p>Cada empresa só acessa os próprios dados. Os links de entregador e de cliente usam códigos aleatórios, e o cliente só vê a própria entrega.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA FINAL -->
+    <section class="final">
+      <div class="wrap final-box">
+        <h2>Monte a primeira rota hoje.</h2>
+        <p>Crie a conta, cadastre seus entregadores e cole as localizações do dia.</p>
+        <div class="cta-row center" data-guest>
+          <a href="/entrar#criar-conta" class="btn light lg">Criar minha conta</a>
+          <a href="/entrar" class="btn outline-light lg">Já tenho conta</a>
+        </div>
+        <div class="cta-row center hidden" data-member>
+          <a href="/painel" class="btn light lg">Abrir o painel</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-row">
+      <span class="brand small"><span aria-hidden="true">🚚</span> RotaFácil</span>
+      <span class="muted-p">Mapas © colaboradores do OpenStreetMap</span>
+      <a href="#top">Voltar ao topo ↑</a>
+    </div>
+  </footer>
+
+  <script src="/landing.js"></script>
 </body>
 </html>

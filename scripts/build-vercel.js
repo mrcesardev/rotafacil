@@ -52,7 +52,7 @@ const config = {
     { src: '^/relatorios/?$', dest: '/reports.html' },
     { src: '^/(driver|recipient|reports)$', dest: '/$1.html' },
     // páginas do painel (menu lateral)
-    { src: '^/(entrar|operacao|entregas|entregadores|entregador|clientes|equipe|configuracoes|admin|plano)/?$', dest: '/$1.html' },
+    { src: '^/(painel|entrar|operacao|entregas|entregadores|entregador|clientes|equipe|configuracoes|admin|plano)/?$', dest: '/$1.html' },
   ],
 };
 fs.writeFileSync(path.join(out, 'config.json'), JSON.stringify(config, null, 2));

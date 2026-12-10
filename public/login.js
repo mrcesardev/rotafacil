@@ -1,8 +1,8 @@
 /* Entrar / criar conta. Depois do login volta para a página pedida (?next=). */
 const $ = (id) => document.getElementById(id);
 const next = (() => {
-  const n = new URLSearchParams(location.search).get('next') || '/';
-  return n.startsWith('/') && !n.startsWith('//') ? n : '/'; // só caminhos do próprio site
+  const n = new URLSearchParams(location.search).get('next') || '/painel';
+  return n.startsWith('/') && !n.startsWith('//') ? n : '/painel'; // só caminhos do próprio site
 })();
 let mode = 'login';
 
@@ -25,6 +25,9 @@ document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('cli
   $('authError').classList.add('hidden');
   (reg ? $('authOrg') : $('authEmail')).focus();
 }));
+
+// vindo da página inicial com "Criar conta": abre direto na aba de cadastro
+if (location.hash === '#criar-conta') document.querySelector('.tabs button[data-mode="register"]').click();
 
 $('pwToggle').addEventListener('click', () => {
   const show = $('authPassword').type === 'password';

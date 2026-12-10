@@ -2,7 +2,7 @@
    Cada página chama `Shell.boot('chave')` e recebe os dados da conta (/api/me). */
 const NAV = [
   { group: 'Operação', items: [
-    { key: 'inicio', href: '/', label: 'Início', icon: 'grid' },
+    { key: 'inicio', href: '/painel', label: 'Início', icon: 'grid' },
     { key: 'operacao', href: '/operacao', label: 'Operação do dia', icon: 'map' },
     { key: 'entregas', href: '/entregas', label: 'Entregas', icon: 'inbox' },
   ] },
@@ -44,7 +44,7 @@ const Shell = {
       ? [...NAV, { group: 'Administração', items: [{ key: 'admin', href: '/admin', label: 'Painel admin', icon: 'eye' }] }]
       : NAV;
     nav.innerHTML = `
-      <div class="nav-brand"><a href="/" class="brand"><span class="brand-mark">${icon('route')}</span>RotaFácil</a>
+      <div class="nav-brand"><a href="/painel" class="brand"><span class="brand-mark">${icon('route')}</span>RotaFácil</a>
         <button type="button" class="icon ghost nav-close" aria-label="Fechar menu">${icon('x')}</button></div>
       <div class="nav-org" title="${esc(me.name)}">${esc(me.name)}</div>
       <div class="nav-scroll">
