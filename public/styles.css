@@ -308,7 +308,9 @@ details.sec[open] > summary .chev { transform: rotate(90deg); }
 .suggest { margin: .3rem 0 0; border: 1px solid var(--border-strong); border-radius: var(--radius); max-height: 260px; overflow-y: auto; background: var(--panel); box-shadow: var(--shadow); }
 .suggest li { padding: .5rem .65rem; cursor: pointer; display: block; border-top: 1px solid var(--border); }
 .suggest li:hover, .suggest li.active { background: var(--accent-soft); }
-.picked { margin-top: .5rem; padding: .55rem .7rem; border: 1px solid var(--ok); background: var(--ok-soft); border-radius: var(--radius); font-size: .88rem; overflow-wrap: anywhere; }
+.queue { margin-top: .5rem; padding: .55rem .7rem; border: 1px solid var(--accent); background: var(--accent-soft); border-radius: var(--radius); }
+.queue .list { max-height: 260px; overflow-y: auto; margin-top: .3rem; }
+.queue .list li { padding: .45rem 0; }
 .link-box { margin-top: .5rem; padding: .7rem; border: 1px dashed var(--border-strong); border-radius: var(--radius); background: var(--panel-2); }
 .link-box .url { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; overflow-wrap: anywhere; color: var(--muted); }
 

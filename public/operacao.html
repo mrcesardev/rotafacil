@@ -58,18 +58,24 @@
           </div>
 
           <div class="tabpanel" data-panel="cliente">
-            <p class="muted" style="margin:0 0 .5rem">Digite o nome ou o telefone. Cliente conhecido usa o local salvo; cliente novo recebe um link para marcar no mapa onde quer receber.</p>
+            <p class="muted" style="margin:0 0 .5rem">Digite o nome ou o telefone e escolha o cliente: ele vai para a fila e a busca fica livre para o próximo. No fim, adicione todos de uma vez. Cliente novo (que não aparece na busca) recebe um link para marcar no mapa onde quer receber.</p>
             <form id="linkForm" novalidate autocomplete="off">
               <div class="row">
                 <input id="linkName" placeholder="Nome ou nº do pedido" required aria-label="Nome do cliente ou número do pedido" aria-autocomplete="list" aria-controls="custSuggest">
                 <input id="linkPhone" type="tel" placeholder="WhatsApp do cliente" aria-label="WhatsApp do cliente" aria-autocomplete="list" aria-controls="custSuggest">
               </div>
               <ul class="list suggest hidden" id="custSuggest" role="listbox" aria-label="Clientes já cadastrados"></ul>
-              <div id="custPicked" class="picked hidden"></div>
+              <div id="custQueue" class="queue hidden">
+                <div class="row" style="align-items:center">
+                  <b class="grow" id="queueTitle">Fila</b>
+                  <button type="button" class="small shrink" id="queueClear">Limpar fila</button>
+                </div>
+                <ul class="list" id="queueList" aria-label="Clientes na fila"></ul>
+              </div>
               <label for="linkDriver">Entregar com</label>
               <select id="linkDriver" class="driver-select"></select>
               <div class="row" style="margin-top:.6rem">
-                <button type="button" class="primary hidden" id="useSaved"><i data-icon="check"></i> Usar local salvo</button>
+                <button type="button" class="primary hidden" id="queueAdd"><i data-icon="check"></i> Adicionar todos</button>
                 <button id="linkSubmit"><i data-icon="link"></i> Criar link</button>
               </div>
             </form>

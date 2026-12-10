@@ -255,6 +255,31 @@ test('cliente recorrente pelo nome: sem acento/maiúsculas, só quando o nome é
   assert.strictEqual(d.location_source, 'recorrente');
 });
 
+test('fila de clientes: vários clientes cadastrados viram entregas de uma vez', async () => {
+  const DAY = '2026-11-25';
+  const post = (body) => call('/api/deliveries', { method: 'POST', body: { date: DAY, ...body } });
+  const lia = (await post({ customer_name: 'Lia Fila', phone: '11955550001', lat: -23.52, lng: -46.62 })).data.delivery;
+  const rui = (await post({ customer_name: 'Rui Fila', phone: '11955550002', lat: -23.53, lng: -46.63 })).data.delivery;
+  const sem = (await post({ customer_name: 'Sem Local Fila', phone: '11955550003' })).data.delivery; // sem local salvo
+  const driver = (await call('/api/drivers')).data[0];
+
+  const r = await call('/api/deliveries/customers', {
+    method: 'POST',
+    body: { date: '2026-11-26', driver_id: driver.id, customer_ids: [lia.customer_id, rui.customer_id, sem.customer_id, lia.customer_id, 999999] },
+  });
+  assert.strictEqual(r.status, 201);
+  // repetido na fila conta uma vez; id desconhecido volta como não encontrado
+  assert.deepStrictEqual(r.data.results.map((x) => [x.customer_id, x.ok, x.recurring ?? null]), [
+    [lia.customer_id, true, true], [rui.customer_id, true, true], [sem.customer_id, true, false], [999999, false, null],
+  ]);
+  const ds = await deliveries('2026-11-26');
+  assert.strictEqual(ds.length, 3);
+  assert.ok(ds.every((d) => d.driver_id === driver.id));
+  assert.deepStrictEqual([ds.find((d) => d.customer_id === rui.customer_id).lat, ds.find((d) => d.customer_id === sem.customer_id).lat], [-23.53, null]);
+
+  assert.strictEqual((await call('/api/deliveries/customers', { method: 'POST', body: { date: DAY, customer_ids: [] } })).status, 400);
+});
+
 test('outra empresa não enxerga nem mexe nos dados', async () => {
   const other = (await call('/api/auth/register', { method: 'POST', body: { org_name: 'Outra', email: 'c@d.com', password: '12345678' }, as: '' })).setCookie.split(';')[0];
   const o = { as: other };
@@ -270,6 +295,8 @@ test('outra empresa não enxerga nem mexe nos dados', async () => {
   const theirs = (await call('/api/customers?q=conceicao')).data[0];
   const mine = await call('/api/deliveries', { method: 'POST', body: { date: DATE, customer_id: theirs.id, customer_name: 'X' }, ...o });
   assert.notStrictEqual(mine.data.delivery.customer_id, theirs.id);
+  const viaFila = await call('/api/deliveries/customers', { method: 'POST', body: { date: DATE, customer_ids: [theirs.id] }, ...o });
+  assert.deepStrictEqual(viaFila.data.results.map((x) => x.ok), [false]);
   assert.strictEqual(mine.data.delivery.lat, null);
   // e o banco recusa entrega ou local ligados a cliente de outra empresa
   const otherOrg = (await db.one('SELECT org_id FROM deliveries WHERE id = $1', [mine.data.delivery.id])).org_id;

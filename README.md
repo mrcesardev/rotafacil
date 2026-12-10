@@ -155,9 +155,11 @@ organizations ─┬─< users (dono | operador) ──< sessions (só o hash do
   registradas em `schema_migrations`, com trava para dois servidores não migrarem juntos.
 
 **Cliente recorrente (nome, telefone e local salvos):** em **"Entrega por cliente"**, digite o nome ou o telefone.
-A lista mostra os clientes já cadastrados com o local salvo. Escolha um e clique em **Usar local salvo**: a entrega
-é criada no mesmo local, sem pedir a localização de novo. **Pedir novo local** manda o link para o cliente
-marcar outro ponto.
+A lista mostra os clientes já cadastrados com o local salvo. Clique em um (ou use as setas e Enter) e ele vai
+para a **fila**; a busca fica livre para o próximo. Quando terminar, **Adicionar todos à rota** cria as entregas
+de uma vez (`POST /api/deliveries/customers`), no local salvo de cada cliente e com o entregador escolhido.
+Quem está na fila sem local salvo recebe o link para marcar no mapa logo depois. Para pedir um local novo a um
+cliente que já tem um, use o link da entrega na lista.
 
 Como o cliente é encontrado, em ordem:
 1. **Escolhido na busca** (`customer_id`): vale o que o operador escolheu.

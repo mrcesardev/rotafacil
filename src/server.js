@@ -389,6 +389,31 @@ function createApp({ db }) {
     res.json({ results });
   }));
 
+  // fila de clientes já cadastrados: cria uma entrega para cada um, de uma vez, no local salvo de cada cliente
+  app.post('/api/deliveries/customers', requireAuth, wrap(async (req, res) => {
+    const date = dateOf(req, req.body.date);
+    const driver = await ownDriver(db, req.org.id, req.body.driver_id);
+    const ids = [...new Set((Array.isArray(req.body.customer_ids) ? req.body.customer_ids : [])
+      .map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 300);
+    if (!ids.length) throw new HttpError(400, 'Selecione pelo menos um cliente.');
+    const results = await db.tx(async (q) => {
+      const known = new Set((await q.many(
+        'SELECT id FROM customers WHERE org_id = $1 AND anonymized_at IS NULL AND id = ANY($2::bigint[])', [req.org.id, ids],
+      )).map((c) => Number(c.id)));
+      const out = [];
+      for (const customerId of ids) {
+        if (!known.has(customerId)) { out.push({ customer_id: customerId, ok: false, error: 'Cliente não encontrado.' }); continue; }
+        const created = await createDelivery(q, req, {
+          date, name: null, phone: null, customerId, driverId: driver?.id ?? null,
+          loc: null, rawInput: null, source: 'manual', locationSource: 'colado',
+        });
+        out.push({ customer_id: customerId, id: created.id, ok: true, recurring: created.recurring });
+      }
+      return out;
+    });
+    res.status(201).json({ results });
+  }));
+
   // atribui várias entregas a um entregador (driver_id null = tirar do entregador)
   app.post('/api/deliveries/assign', requireAuth, requireActive, wrap(async (req, res) => {
     const ids = (Array.isArray(req.body.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger);

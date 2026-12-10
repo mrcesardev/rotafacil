@@ -259,24 +259,43 @@ async function getLink(id) {
   return r.token;
 }
 
-// ---------- busca do cliente (nome ou telefone) ----------
-const cust = { picked: null, list: [], active: -1, timer: null, seq: 0 };
+// ---------- busca do cliente (nome ou telefone) e fila ----------
+// Escolher um cliente na busca coloca ele na fila; "Adicionar todos" cria as entregas de uma vez.
+const cust = { list: [], active: -1, timer: null, seq: 0, queue: [] };
+const inQueue = (id) => cust.queue.some((c) => c.id === id);
+const hasDeliveryToday = (id) => state.deliveries.some((d) => d.customer_id === id && d.status === 'pendente');
 
-function pickCustomer(c) {
-  cust.picked = c;
-  $('custSuggest').classList.add('hidden');
-  if (c) {
-    $('linkName').value = c.name || '';
-    $('linkPhone').value = c.phone || '';
-    $('custPicked').innerHTML = `<div class="row" style="flex-wrap:nowrap;align-items:flex-start"><div><b>${esc(c.name || 'Sem nome')}</b>${c.phone ? ` · ${esc(fmtPhone(c.phone))}` : ''}`
-      + ` · ${plural(c.deliveries, 'entrega', 'entregas')}<br><span class="muted">${placeText(c)}</span></div>`
-      + '<button type="button" class="small shrink" id="custUnpick">Trocar</button></div>';
-  }
-  $('custPicked').classList.toggle('hidden', !c);
-  const saved = !!(c && c.lat != null);
-  $('useSaved').classList.toggle('hidden', !saved);
-  $('linkSubmit').innerHTML = `${icon('link')} ${saved ? 'Pedir novo local' : 'Criar link'}`;
-  $('linkSubmit').classList.toggle('primary', !saved);
+function clearSearch() {
+  clearTimeout(cust.timer);
+  cust.seq++;
+  cust.list = [];
+  cust.active = -1;
+  renderSuggest();
+  $('linkName').value = '';
+  $('linkPhone').value = '';
+}
+
+function queueCustomer(c) {
+  if (inQueue(c.id)) toast(`${c.name || 'Esse cliente'} já está na fila.`);
+  else cust.queue.push(c);
+  clearSearch();
+  renderQueue();
+  $('linkName').focus();
+}
+
+function renderQueue() {
+  const n = cust.queue.length;
+  $('custQueue').classList.toggle('hidden', !n);
+  $('queueAdd').classList.toggle('hidden', !n);
+  $('queueAdd').innerHTML = `${icon('check')} Adicionar ${n === 1 ? 'o cliente' : `os ${n}`} à rota`;
+  $('linkSubmit').classList.toggle('primary', !n);
+  $('queueTitle').textContent = `Fila (${n})`;
+  $('queueList').innerHTML = cust.queue.map((c) => `
+    <li><div class="grow"><div class="title">${esc(c.name || 'Sem nome')}${c.phone ? ` <span class="muted">${esc(fmtPhone(c.phone))}</span>` : ''}`
+      + `${c.lat == null ? ' <span class="chip wait" title="Sem local salvo: depois de adicionar, envie o link para o cliente marcar no mapa">sem local: vai receber link</span>' : ''}`
+      + `${hasDeliveryToday(c.id) ? ' <span class="chip info" title="Esse cliente já está nas entregas do dia">já tem entrega no dia</span>' : ''}</div>
+      <div class="muted">${placeText(c)}</div></div>
+      <button type="button" class="small shrink" data-unqueue="${c.id}" title="Tirar da fila" aria-label="Tirar ${esc(c.name || 'cliente')} da fila">${icon('x')}</button></li>`).join('');
 }
 
 function renderSuggest() {
@@ -284,7 +303,7 @@ function renderSuggest() {
   box.classList.toggle('hidden', !cust.list.length);
   box.innerHTML = cust.list.map((c, i) => `
     <li role="option" data-i="${i}" class="${i === cust.active ? 'active' : ''}" aria-selected="${i === cust.active}">
-      <div class="title">${esc(c.name || 'Sem nome')}${c.phone ? ` <span class="muted">${esc(fmtPhone(c.phone))}</span>` : ''}</div>
+      <div class="title">${esc(c.name || 'Sem nome')}${c.phone ? ` <span class="muted">${esc(fmtPhone(c.phone))}</span>` : ''}${inQueue(c.id) ? ' <span class="chip ok">✓ na fila</span>' : ''}</div>
       <div class="muted">${placeText(c)}${c.last_date ? ` · última ${brDate(c.last_date)}` : ''}</div>
     </li>`).join('');
 }
@@ -304,10 +323,7 @@ function lookup(text) {
 }
 
 for (const id of ['linkName', 'linkPhone']) {
-  $(id).addEventListener('input', () => {
-    if (cust.picked) pickCustomer(null); // mexeu no nome/telefone: deixa de ser o cliente escolhido
-    lookup($(id).value);
-  });
+  $(id).addEventListener('input', () => lookup($(id).value));
   $(id).addEventListener('keydown', (e) => {
     if ($('custSuggest').classList.contains('hidden')) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -318,7 +334,7 @@ for (const id of ['linkName', 'linkPhone']) {
       renderSuggest();
     } else if (e.key === 'Enter' && cust.active >= 0) {
       e.preventDefault();
-      pickCustomer(cust.list[cust.active]);
+      queueCustomer(cust.list[cust.active]);
     } else if (e.key === 'Escape') {
       cust.list = [];
       renderSuggest();
@@ -329,52 +345,79 @@ $('custSuggest').addEventListener('mousedown', (e) => {
   const li = e.target.closest('[data-i]');
   if (!li) return;
   e.preventDefault();
-  pickCustomer(cust.list[Number(li.dataset.i)]);
+  queueCustomer(cust.list[Number(li.dataset.i)]);
 });
-$('custPicked').addEventListener('click', (e) => {
-  if (e.target.id !== 'custUnpick') return;
-  pickCustomer(null);
-  $('linkName').value = '';
-  $('linkPhone').value = '';
-  $('linkName').focus();
+$('queueList').addEventListener('click', (e) => {
+  const id = e.target.closest('[data-unqueue]')?.dataset.unqueue;
+  if (!id) return;
+  cust.queue = cust.queue.filter((c) => String(c.id) !== id);
+  renderQueue();
+  renderSuggest();
+});
+$('queueClear').addEventListener('click', () => {
+  cust.queue = [];
+  renderQueue();
+  renderSuggest();
 });
 document.addEventListener('click', (e) => {
   if (!e.target.closest('#linkForm')) $('custSuggest').classList.add('hidden');
 });
 
-function resetCustomerForm() {
-  pickCustomer(null);
-  cust.list = [];
-  renderSuggest();
-  $('linkName').value = '';
-  $('linkPhone').value = '';
-}
-
-async function createForCustomer(withLink) {
-  const name = $('linkName').value.trim();
-  if (!name && !cust.picked) {
-    $('linkName').focus();
-    return toast('Informe o nome do cliente ou o número do pedido.', 'error');
+async function addQueue() {
+  const queue = cust.queue.slice();
+  if (!queue.length) return;
+  const done = busy($('queueAdd'), 'Adicionando…');
+  try {
+    const { results } = await api('/api/deliveries/customers', {
+      method: 'POST',
+      body: { date: $('date').value, customer_ids: queue.map((c) => c.id), driver_id: $('linkDriver').value || null },
+    });
+    const byId = new Map(queue.map((c) => [c.id, c]));
+    const ok = results.filter((r) => r.ok);
+    const saved = ok.filter((r) => r.recurring).length;
+    const needLink = ok.filter((r) => !r.recurring);
+    const failed = results.filter((r) => !r.ok);
+    let html = `<p class="note ok" style="margin:.6rem 0 0">${icon('check')} ${plural(ok.length, 'entrega adicionada', 'entregas adicionadas')}${saved ? `, ${saved} no local salvo` : ''}.</p>`;
+    if (failed.length) {
+      html += `<p class="note" style="margin:.4rem 0 0">Não encontrados (talvez apagados): ${failed.map((r) => esc(byId.get(r.customer_id)?.name || `#${r.customer_id}`)).join(', ')}.</p>`;
+    }
+    for (const r of needLink) {
+      const c = byId.get(r.customer_id) || {};
+      const token = await getLink(r.id).catch(() => null);
+      html += `<p class="muted" style="margin:.7rem 0 0"><b>${esc(c.name || 'Cliente')}</b> não tem local salvo. Envie o link para marcar o local:</p>`
+        + (token ? shareBox({ customer_name: c.name, phone: c.phone }, token) : '<p class="note">Não deu para criar o link. Use o link da entrega na lista.</p>');
+    }
+    $('linkResult').innerHTML = html;
+    cust.queue = [];
+    renderQueue();
+    await refresh(true);
+  } catch (err) {
+    toast(err.message, 'error'); // a fila continua como estava para tentar de novo
+  } finally {
+    done();
   }
-  const done = busy(withLink ? $('linkSubmit') : $('useSaved'), 'Criando…');
+}
+$('queueAdd').addEventListener('click', addQueue);
+
+// cliente novo (não está na busca): cria a entrega e o link para ele marcar o local
+async function createForCustomer() {
+  const name = $('linkName').value.trim();
+  if (!name) {
+    $('linkName').focus();
+    return toast(cust.queue.length ? 'Para a fila, escolha o cliente na lista da busca.' : 'Informe o nome do cliente ou o número do pedido.', 'error');
+  }
+  const done = busy($('linkSubmit'), 'Criando…');
   try {
     const { delivery, recurring, matched_by: matchedBy } = await api('/api/deliveries', {
       method: 'POST',
-      body: {
-        date: $('date').value, customer_id: cust.picked?.id ?? null, customer_name: name, phone: $('linkPhone').value,
-        driver_id: $('linkDriver').value || null,
-      },
+      body: { date: $('date').value, customer_name: name, phone: $('linkPhone').value, driver_id: $('linkDriver').value || null },
     });
     const how = matchedBy === 'nome' ? ' (achado pelo nome)' : matchedBy === 'telefone' ? ' (achado pelo telefone)' : '';
-    if (!withLink && recurring) {
-      $('linkResult').innerHTML = `<p class="note ok" style="margin:.6rem 0 0">${icon('check')} Entrega de <b>${esc(delivery.customer_name || name)}</b> criada no local salvo${how}.</p>`;
-    } else {
-      const token = await getLink(delivery.id);
-      $('linkResult').innerHTML = `<p class="muted" style="margin:.7rem 0 0">Link criado para <b>${esc(delivery.customer_name || name)}</b>. Envie para o cliente marcar o local:</p>`
-        + (recurring ? `<p class="note ok" style="margin:.3rem 0">Cliente recorrente${how}: já usamos o último local dele. O link serve para confirmar ou mudar.</p>` : '')
-        + shareBox(delivery, token);
-    }
-    resetCustomerForm();
+    const token = await getLink(delivery.id);
+    $('linkResult').innerHTML = `<p class="muted" style="margin:.7rem 0 0">Link criado para <b>${esc(delivery.customer_name || name)}</b>. Envie para o cliente marcar o local:</p>`
+      + (recurring ? `<p class="note ok" style="margin:.3rem 0">Cliente recorrente${how}: já usamos o último local dele. O link serve para confirmar ou mudar.</p>` : '')
+      + shareBox(delivery, token);
+    clearSearch();
     await refresh();
   } catch (err) {
     toast(err.message, 'error');
@@ -386,9 +429,8 @@ async function createForCustomer(withLink) {
 $('linkForm').addEventListener('submit', (e) => {
   e.preventDefault();
   if (cust.active >= 0 && !$('custSuggest').classList.contains('hidden')) return;
-  createForCustomer(true);
+  createForCustomer();
 });
-$('useSaved').addEventListener('click', () => createForCustomer(false));
 
 document.addEventListener('click', async (e) => {
   const link = e.target.closest('[data-copy]')?.dataset.copy;
@@ -681,6 +723,7 @@ function render(fit = false) {
   renderSummary();
   renderDrivers();
   renderDeliveries();
+  renderQueue();
   renderRoutes();
   renderLegend();
   layers.clearLayers();
