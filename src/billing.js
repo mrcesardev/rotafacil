@@ -433,5 +433,5 @@ async function checkDriverLimit(db, org) {
 }
 
 module.exports = {
-  PLANS, plans, TRIAL_DAYS, billingState, effectivePlan, upgradeCharge, validCpfCnpj, requireActive, checkDriverLimit, register, handleWebhook, BillingError, configured, enforced,
+  PLANS, plans, TRIAL_DAYS, billingState, effectivePlan, upgradeCharge, asaasClient, validCpfCnpj, requireActive, checkDriverLimit, register, handleWebhook, BillingError, configured, enforced,
 };

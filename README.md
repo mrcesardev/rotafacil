@@ -281,6 +281,10 @@ O próprio sistema coleta o necessário para melhorar o produto. **Nada vai para
 **Painel admin (`/admin`)**: defina `ADMIN_EMAILS=voce@exemplo.com` (vários separados por vírgula). Quem entra com um desses e-mails vê o item **Painel admin** no menu, com:
 - **Visão geral**: contas, ativas em 7 dias e no período, entregas lançadas, erros abertos, sugestões novas; gráficos de contas ativas e novas por dia, entregas por dia, **funil de ativação** (contas criadas no período que chegaram a cada passo do guia de primeiros passos), páginas e funções mais usadas.
 - **Contas**: todas as empresas com situação (ativa, configurando, parada, sem uso), progresso nos primeiros passos, usuários, entregadores, entregas, última atividade e erros abertos.
+  Clicando no número de usuários aparecem os usuários da conta, com **Baixar backup** e **Excluir**.
+- **Excluir usuário**: antes de apagar, o sistema envia por e-mail (para o usuário, com cópia oculta para o admin) um backup JSON do histórico; se o envio falhar, nada é apagado. Exige SMTP configurado (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`).
+  - Se a empresa tem outros usuários: apaga o usuário, as sessões, os eventos, registros de uso e sugestões dele. Se ele era o único dono, o usuário mais antigo vira dono.
+  - Se era o último usuário: apaga também todos os dados operacionais da empresa (entregas, clientes, entregadores, rotas, histórico) e cancela a assinatura no Asaas (se o Asaas falhar, nada é apagado). O backup inclui uma planilha CSV das entregas. Ficam só os registros financeiros: a linha da empresa (plano, situação da assinatura, ids do Asaas, marcada com `deleted_at`) e `billing_events`. A empresa some das listas e métricas do admin.
 - **Erros**: agrupados, com detalhes e stack; marcar como resolvido/reabrir.
 - **Sugestões**: com conta, usuário e e-mail para responder; marcar como lida.
 
@@ -298,7 +302,8 @@ src/
   location.js          leitura de links/coordenadas/endereços do WhatsApp
   recipient.js         área pública do destinatário (marcar local e acompanhar)
   telemetry.js         coleta própria: erros, uso do painel e sugestões (com limpeza de dados pessoais)
-  admin.js             painel de administração do SaaS (ADMIN_EMAILS)
+  admin.js             painel de administração do SaaS (ADMIN_EMAILS), exclusão de usuários
+  mailer.js            envio de e-mail por SMTP (backup na exclusão)
   billing.js           planos, teste grátis, limites e assinatura pelo Asaas (+ webhook)
   routing/matrix.js    matriz de tempos/distâncias (OSRM ou estimativa)
   routing/heuristic.js otimizador embutido da ordem das paradas (inserção + 2-opt/or-opt)
