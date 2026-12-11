@@ -11,6 +11,7 @@ function createFakeAsaas({ key = 'teste' } = {}) {
   const customers = new Map();
   const subs = new Map();
   const payments = new Map(); // subId -> [payment]
+  const single = new Map(); // cobranças avulsas: id -> payment
   let seq = 0;
   const id = (p) => `${p}_${String(++seq).padStart(6, '0')}`;
 
@@ -50,6 +51,19 @@ function createFakeAsaas({ key = 'teste' } = {}) {
         }
         if (req.method === 'DELETE') { s.deleted = true; s.status = 'INACTIVE'; return send(200, { deleted: true, id: s.id }); }
       }
+      if (req.method === 'POST' && path === '/payments') {
+        if (!customers.has(body.customer)) return send(400, { errors: [{ description: 'Cliente inexistente.' }] });
+        if (!(body.value >= 5)) return send(400, { errors: [{ description: 'O valor mínimo da cobrança é R$ 5,00.' }] });
+        const p = { object: 'payment', id: id('pay'), status: 'PENDING', deleted: false, invoiceUrl: `https://sandbox.asaas.com/i/avulsa${seq}`, ...body };
+        single.set(p.id, p);
+        return send(200, p);
+      }
+      if (req.method === 'DELETE' && (m = path.match(/^\/payments\/([^/]+)$/))) {
+        const p = single.get(m[1]);
+        if (!p) return send(404, { errors: [{ description: 'Cobrança não encontrada.' }] });
+        p.deleted = true;
+        return send(200, { deleted: true, id: p.id });
+      }
       if (req.method === 'GET' && (m = path.match(/^\/subscriptions\/([^/]+)\/payments$/))) {
         const list = payments.get(m[1]) || [];
         return send(200, { object: 'list', hasMore: false, totalCount: list.length, limit: 24, offset: 0, data: list });
@@ -57,7 +71,7 @@ function createFakeAsaas({ key = 'teste' } = {}) {
       send(404, { errors: [{ description: `Rota de teste não existe: ${req.method} ${path}` }] });
     });
   });
-  return { server, calls, customers, subs, payments };
+  return { server, calls, customers, subs, payments, single };
 }
 
 module.exports = { createFakeAsaas };

@@ -21,12 +21,19 @@ function statusText() {
     case 'teste': return b.trial_days_left <= 1
       ? `Seu teste termina ${b.trial_days_left === 0 ? 'hoje' : 'amanhã'} (${until}). Escolha um plano para continuar operando.`
       : `Faltam ${b.trial_days_left} dias de teste (até ${until}), com tudo do plano Pro.`;
-    case 'ativo': return `Plano ${plan.name}, ${brl(plan.price)} por mês.${b.paid_until ? ` Pago até ${brDate(b.paid_until)}.` : ''}`;
+    case 'ativo': return `Plano ${plan.name}, ${brl(plan.price)} por mês.${b.paid_until ? ` Pago até ${brDate(b.paid_until)}.` : ''}${changeText()}`;
     case 'aguardando': return `Plano ${plan.name}. ${STATE.aguardando[2]}${b.trial_days_left ? ` Seu teste continua até ${until}.` : ''}`;
     case 'atrasado': return `Plano ${plan.name}. Há uma fatura vencida. A operação continua liberada até ${until}; depois disso, lançar entregas e gerar rotas fica bloqueado.`;
     case 'cancelado': return `O acesso continua até ${until}. Você pode assinar de novo a qualquer momento.`;
     default: return STATE[b.state][2];
   }
+}
+
+function changeText() {
+  let t = '';
+  if (b.next_plan) t += ` A partir de ${brDate(b.next_plan_from)} o plano passa a ser o ${b.plans[b.next_plan].name} (${brl(b.plans[b.next_plan].price)} por mês).`;
+  if (b.pending_upgrade) t += ` A mudança para o ${b.plans[b.pending_upgrade.plan].name} entra assim que a diferença de ${brl(b.pending_upgrade.value)} for paga.`;
+  return t;
 }
 
 function renderStatus() {
@@ -56,9 +63,14 @@ function renderPlans() {
     const current = b.plan === key && ['ativo', 'aguardando', 'atrasado'].includes(b.state);
     const tooMany = p.drivers != null && b.drivers > p.drivers;
     let btn;
-    if (current) btn = '<button type="button" class="block" disabled>Seu plano atual</button>';
+    const upgradeDue = b.pending_upgrade && b.pending_upgrade.plan === key;
+    if (current && owner && b.next_plan) btn = `<button type="button" class="block" data-plan="${key}">Manter o ${esc(p.name)}</button>`;
+    else if (current) btn = '<button type="button" class="block" disabled>Seu plano atual</button>';
+    else if (b.next_plan === key) btn = `<button type="button" class="block" disabled>Começa em ${brDate(b.next_plan_from)}</button>`;
+    else if (owner && upgradeDue && b.pending_upgrade.invoice_url) btn = `<a class="btn block primary" href="${esc(b.pending_upgrade.invoice_url)}" target="_blank" rel="noopener">Pagar diferença (${brl(b.pending_upgrade.value)}) ${icon('external')}</a>`;
     else if (!owner) btn = '<button type="button" class="block" disabled title="Só o dono da conta pode alterar o plano">Só o dono pode assinar</button>';
     else if (!b.configured) btn = '<button type="button" class="block" disabled>Indisponível no momento</button>';
+    else if (b.subscription_live && b.state === 'atrasado') btn = '<button type="button" class="block" disabled title="Pague a fatura vencida para trocar de plano">Regularize a fatura vencida</button>';
     else if (tooMany) btn = `<button type="button" class="block" disabled title="Você tem ${b.drivers} entregadores ativos">Você tem mais de ${p.drivers} entregadores</button>`;
     else btn = `<button type="button" class="block ${key === 'pro' ? 'primary' : ''}" data-plan="${key}">${b.subscription_live ? `Mudar para ${esc(p.name)}` : `Assinar ${esc(p.name)}`}</button>`;
     return `<article class="plan-card ${current ? 'current' : ''}">
@@ -113,9 +125,22 @@ $('plans').addEventListener('click', async (e) => {
   if (b.subscription_live) {
     const cur = b.plans[b.plan];
     const down = p.drivers != null && (cur.drivers == null || p.drivers < cur.drivers);
-    const ok = await confirmDialog(`Mudar para o plano ${p.name}?`,
-      `A mensalidade passa de <b>${brl(cur.price)}</b> para <b>${brl(p.price)}</b>, já nas faturas em aberto.${down ? ` O limite passa a ser de ${p.drivers} entregadores ativos.` : ''}`,
-      `Mudar para ${p.name}`);
+    const limit = down ? ` O limite passa a ser de ${p.drivers} entregadores ativos.` : '';
+    let ok;
+    if (key === b.plan) {
+      ok = await confirmDialog(`Manter o plano ${p.name}?`, `A mudança agendada é cancelada e a mensalidade continua <b>${brl(p.price)}</b>.`, `Manter o ${p.name}`);
+    } else if (!b.in_paid_period) {
+      ok = await confirmDialog(`Mudar para o plano ${p.name}?`,
+        `A mensalidade passa de <b>${brl(cur.price)}</b> para <b>${brl(p.price)}</b>, já na fatura em aberto.${limit}`, `Mudar para ${p.name}`);
+    } else if (p.price > cur.price) {
+      ok = await confirmDialog(`Mudar para o plano ${p.name}?`,
+        `Vamos gerar uma fatura com a diferença proporcional aos dias que faltam até ${brDate(b.paid_until)}. O plano ${p.name} é liberado assim que ela for paga, e as próximas mensalidades passam a ser de <b>${brl(p.price)}</b>.`,
+        'Gerar fatura da diferença');
+    } else {
+      ok = await confirmDialog(`Mudar para o plano ${p.name}?`,
+        `Você continua no ${cur.name} até ${brDate(b.paid_until)}, que já está pago. Depois disso o plano passa a ser o ${p.name}, por <b>${brl(p.price)}</b> por mês.${limit}`,
+        `Agendar mudança`);
+    }
     if (!ok) return;
   } else {
     const first = b.trial_days_left > 0 ? `A primeira cobrança vence em <b>${brDate(b.until)}</b>, no fim do seu teste.` : 'A primeira cobrança vence <b>hoje</b>.';
@@ -135,7 +160,17 @@ $('plans').addEventListener('click', async (e) => {
   try {
     const r = await api('/api/billing/subscribe', { method: 'POST', body });
     track(b.subscription_live ? 'plano.trocar' : 'plano.assinar');
-    if (r.invoice_url) {
+    if (r.upgrade) {
+      await ask({
+        title: `Fatura da diferença: ${brl(r.value)}`,
+        message: `O plano ${esc(p.name)} é liberado assim que o pagamento for confirmado. ${r.invoice_url ? `<a href="${esc(r.invoice_url)}" target="_blank" rel="noopener" class="btn primary" style="margin-top:.8rem">Abrir fatura ${icon('external')}</a>` : 'A fatura aparece em instantes.'}`,
+        ok: 'Fechar', cancel: 'Depois',
+      });
+    } else if (r.scheduled) {
+      toast(`Mudança agendada: o plano ${p.name} começa em ${brDate(r.starts)}.`, 'success');
+    } else if (r.kept) {
+      toast(`Você continua no plano ${p.name}.`, 'success');
+    } else if (r.invoice_url) {
       await ask({
         title: 'Assinatura criada 🎉',
         message: `Agora é só pagar a primeira fatura${r.first_due_date ? ` (vence em ${brDate(r.first_due_date)})` : ''}. <a href="${esc(r.invoice_url)}" target="_blank" rel="noopener" class="btn primary" style="margin-top:.8rem">Abrir fatura ${icon('external')}</a>`,
