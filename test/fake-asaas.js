@@ -64,6 +64,11 @@ function createFakeAsaas({ key = 'teste' } = {}) {
         p.deleted = true;
         return send(200, { deleted: true, id: p.id });
       }
+      if (req.method === 'GET' && path === '/payments') {
+        const cus = url.searchParams.get('customer');
+        const list = [...[...payments.values()].flat(), ...single.values()].filter((p) => p.customer === cus && !p.deleted);
+        return send(200, { object: 'list', hasMore: false, totalCount: list.length, limit: 24, offset: 0, data: list });
+      }
       if (req.method === 'GET' && (m = path.match(/^\/subscriptions\/([^/]+)\/payments$/))) {
         const list = payments.get(m[1]) || [];
         return send(200, { object: 'list', hasMore: false, totalCount: list.length, limit: 24, offset: 0, data: list });

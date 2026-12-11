@@ -250,8 +250,10 @@ test('assinatura: teste, bloqueio, assinar, webhook, limite, troca, atraso e can
 
   // faturas vêm do Asaas
   const inv = (await call('/api/billing/invoices')).data;
-  assert.strictEqual(inv.length, 1);
-  assert.deepStrictEqual([inv[0].status_label, inv[0].value], ['Aguardando pagamento', B.plans().pro.price]);
+  const mens = inv.filter((i) => i.kind === 'mensalidade');
+  assert.strictEqual(mens.length, 1);
+  assert.deepStrictEqual([mens[0].status_label, mens[0].value], ['Aguardando pagamento', B.plans().pro.price]);
+  assert.ok(inv.some((i) => i.kind === 'avulsa' && i.value === charge), 'a fatura da diferença aparece na lista');
 
   // atraso: continua operando durante a carência
   await hook({ id: 'evt_2', event: 'PAYMENT_OVERDUE', payment: { ...pay, id: 'pay_2', status: 'OVERDUE', dueDate: await plusDays(finalPaidUntil, 1) } });
@@ -269,6 +271,21 @@ test('assinatura: teste, bloqueio, assinar, webhook, limite, troca, atraso e can
   // evento de uma assinatura antiga não reativa a conta
   await hook({ id: 'evt_3', event: 'PAYMENT_RECEIVED', payment: { ...pay, id: 'pay_x', subscription: 'sub_antiga' } });
   assert.strictEqual((await db.one('SELECT subscription_status FROM organizations')).subscription_status, 'canceled');
+
+  // cancelou com período pago e assinou de novo um plano maior: não ganha o plano de graça
+  r = await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'empresa' } });
+  assert.strictEqual(r.status, 201, JSON.stringify(r.data));
+  assert.strictEqual(r.data.first_due_date, await plusDays(finalPaidUntil, 1), 'primeira mensalidade só depois do período já pago');
+  b = (await call('/api/billing')).data;
+  assert.deepStrictEqual([b.state, b.plan, b.next_plan, b.driver_limit], ['ativo', 'pro', 'empresa', 10]);
+  // cancelar de novo não deixa o Empresa
+  await call('/api/billing/cancel', { method: 'POST' });
+  b = (await call('/api/billing')).data;
+  assert.deepStrictEqual([b.state, b.plan, b.driver_limit], ['cancelado', 'pro', 10]);
+  // assina de novo e faz o upgrade: aí sim paga a diferença
+  await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'pro' } });
+  r = await call('/api/billing/subscribe', { method: 'POST', body: { plan: 'empresa' } });
+  assert.deepStrictEqual([r.status, r.data.upgrade], [200, true]);
 
   // operador não mexe em cobrança
   await call('/api/users', { method: 'POST', body: { name: 'Op', email: 'op@loja.com', password: '12345678', role: 'operador' } });

@@ -85,6 +85,9 @@ function billingState(org, now = new Date()) {
     state = today <= until ? 'atrasado' : 'bloqueado';
   } else if (st === 'canceled') {
     if (paidUntil && paidUntil >= today) { state = 'cancelado'; until = paidUntil; } else if (inTrial) { state = 'teste'; until = trialEndDay; } else state = 'bloqueado';
+  } else if (st === 'pending' && paidUntil && paidUntil >= today) {
+    // assinou de novo depois de cancelar: o período antigo, já pago, continua valendo
+    state = 'ativo'; until = paidUntil;
   } else if (st === 'pending') {
     until = inTrial ? trialEndDay : addDays(trialEndDay, PENDING_GRACE_DAYS);
     state = inTrial || today <= until ? 'aguardando' : 'bloqueado';
@@ -162,6 +165,7 @@ function asaasClient() {
     deleteSubscription: (id) => call('DELETE', `/subscriptions/${encodeURIComponent(id)}`),
     createPayment: (p) => call('POST', '/payments', p),
     deletePayment: (id) => call('DELETE', `/payments/${encodeURIComponent(id)}`),
+    customerPayments: (id) => call('GET', `/payments?customer=${encodeURIComponent(id)}&limit=24`),
     subscriptionPayments: (id) => call('GET', `/subscriptions/${encodeURIComponent(id)}/payments?limit=24`),
   };
 }
@@ -191,10 +195,11 @@ function register(app, db, { wrap, requireAuth, requireOwner }) {
   }));
 
   app.get('/api/billing/invoices', requireAuth, requireOwner, wrap(async (req, res) => {
-    if (!req.org.asaas_subscription_id || !configured()) return res.json([]);
-    const r = await asaasClient().subscriptionPayments(req.org.asaas_subscription_id);
-    res.json((r.data || []).map((p) => ({
-      id: p.id, value: p.value, due_date: p.dueDate, paid_at: p.paymentDate || p.clientPaymentDate || null,
+    if (!req.org.asaas_customer_id || !configured()) return res.json([]);
+    // todas as cobranças do cliente: mensalidades e diferenças de upgrade
+    const r = await asaasClient().customerPayments(req.org.asaas_customer_id);
+    res.json((r.data || []).filter((p) => !p.deleted).map((p) => ({
+      id: p.id, value: p.value, kind: p.subscription ? 'mensalidade' : 'avulsa', description: p.description || null, due_date: p.dueDate, paid_at: p.paymentDate || p.clientPaymentDate || null,
       status: p.status, status_label: PAYMENT_STATUS[p.status] || p.status, invoice_url: p.invoiceUrl || null,
     })));
   }));
@@ -226,17 +231,24 @@ function register(app, db, { wrap, requireAuth, requireOwner }) {
       customerId = c.id;
       await db.query('UPDATE organizations SET asaas_customer_id = $2 WHERE id = $1', [org.id, customerId]);
     }
-    // primeira cobrança no fim do teste (ou hoje, se o teste já acabou)
+    // primeira cobrança no fim do teste (ou hoje, se o teste já acabou). Quem
+    // cancelou e assina de novo com período ainda pago começa a pagar no dia
+    // seguinte ao fim dele, e o plano novo só entra ali: para ter o plano maior
+    // antes, faz o upgrade e paga a diferença, como qualquer assinante.
     const today = todayIn(org.timezone);
     const trialEnd = todayIn(org.timezone, new Date(org.trial_ends_at));
-    const nextDueDate = trialEnd > today ? trialEnd : today;
+    const paidUntil = isoDate(org.paid_until);
+    const carry = !!(paidUntil && paidUntil >= today && org.plan);
+    const current = carry ? effectivePlan(org, today) : planKey;
+    const nextDueDate = carry ? addDays(paidUntil, 1) : (trialEnd > today ? trialEnd : today);
     const sub = await asaas.createSubscription({
       customer: customerId, billingType: 'UNDEFINED', value: plan.price, nextDueDate, cycle: 'MONTHLY',
       description, externalReference: `org:${org.id}`,
     });
     await db.query(
-      `UPDATE organizations SET plan = $2, asaas_subscription_id = $3, subscription_status = 'pending' WHERE id = $1`,
-      [org.id, planKey, sub.id],
+      `UPDATE organizations SET plan = $2, next_plan = $4, asaas_subscription_id = $3, subscription_status = 'pending',
+              upgrade_plan = NULL, upgrade_payment_id = NULL, upgrade_value = NULL, upgrade_invoice_url = NULL WHERE id = $1`,
+      [org.id, current, sub.id, current !== planKey ? planKey : null],
     );
     let invoiceUrl = null;
     try {
