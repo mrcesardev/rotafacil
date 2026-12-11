@@ -95,7 +95,7 @@ async function loadInvoices() {
   $('invoicesPanel').hidden = !list.length;
   const CLS = { RECEIVED: 'ok', CONFIRMED: 'ok', RECEIVED_IN_CASH: 'ok', OVERDUE: 'bad', PENDING: 'wait' };
   $('invoices').innerHTML = list.map((p) => `<tr>
-    <td class="cell-main">${brDate(p.due_date)}</td>
+    <td class="cell-main">${brDate(p.due_date)}${p.kind === 'avulsa' ? '<div class="muted" style="font-size:.8rem">Diferença de plano</div>' : ''}</td>
     <td data-label="Valor" class="num">${brl(p.value)}</td>
     <td data-label="Situação"><span class="chip ${CLS[p.status] || ''}">${esc(p.status_label)}</span></td>
     <td data-label="Pago em">${p.paid_at ? brDate(p.paid_at) : '—'}</td>
