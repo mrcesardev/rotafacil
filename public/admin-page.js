@@ -126,14 +126,62 @@ function renderAccounts() {
       <td data-label="Plano">${planCell(a)}</td>
       <td data-label="Primeiros passos"><span class="steps-meter" title="${a.steps} de ${a.steps_total}">
         <span class="track"><span style="width:${(a.steps / a.steps_total) * 100}%"></span></span>${a.steps}/${a.steps_total}</span></td>
-      <td data-label="Usuários" class="num">${a.users}</td>
+      <td data-label="Usuários" class="num"><button type="button" class="small ghost" data-users="${a.id}" aria-expanded="${openUsers.has(a.id)}"
+        title="Ver e excluir usuários">${a.users} ${openUsers.has(a.id) ? '▴' : '▾'}</button></td>
       <td data-label="Entregadores" class="num">${a.drivers_active}</td>
       <td data-label="Entregas (30d / total)" class="num">${nf.format(a.deliveries_30d)} <span class="muted">/ ${nf.format(a.deliveries_total)}</span></td>
       <td data-label="Última atividade" title="${when(a.last_activity)}">${ago(a.last_activity)}</td>
       <td class="acc-acts"><button type="button" class="small ghost" data-acc="${a.id}" data-extend="7" title="Estender o teste grátis em 7 dias">+7 dias</button>
         <button type="button" class="small ghost" data-acc="${a.id}" data-exempt="${!a.billing.exempt}">${a.billing.exempt ? 'Cobrar' : 'Isentar'}</button></td>
-    </tr>`;
+    </tr>${openUsers.has(a.id) ? `<tr class="acc-users"><td colspan="9" id="accUsers${a.id}"><span class="muted">Carregando usuários…</span></td></tr>` : ''}`;
   }).join('') : `<tr><td colspan="9"><div class="empty-state">${icon('users')}<div>Nenhuma conta encontrada.</div></div></td></tr>`;
+  list.filter((a) => openUsers.has(a.id)).forEach((a) => loadUsers(a));
+}
+
+/* usuários de uma conta: baixar backup e excluir */
+const openUsers = new Set();
+const ROLE = { dono: 'Dono', operador: 'Operador' };
+async function loadUsers(acc) {
+  const cell = $(`accUsers${acc.id}`);
+  if (!cell) return;
+  try {
+    const users = await api(`/api/admin/accounts/${acc.id}/users`);
+    cell.innerHTML = users.length ? `<ul class="acc-user-list">${users.map((u) => `<li>
+        <span><b>${esc(u.name)}</b> <span class="chip">${ROLE[u.role] || u.role}</span>
+          <span class="muted hist-sub">${esc(u.email)} · desde ${when(u.created_at).slice(0, 8)} · uso ${ago(u.last_activity)}</span></span>
+        <span class="acc-acts">
+          <a class="btn small ghost" href="/api/admin/users/${u.id}/backup" download title="O mesmo arquivo que vai por e-mail">Baixar backup</a>
+          <button type="button" class="small danger" data-del-user="${u.id}" data-acc-id="${acc.id}" data-email="${esc(u.email)}"
+            data-name="${esc(u.name)}" data-last="${users.length === 1}">Excluir</button>
+        </span></li>`).join('')}</ul>` : '<span class="muted">Nenhum usuário.</span>';
+  } catch (err) { cell.innerHTML = `<span style="color:var(--danger)">${esc(err.message)}</span>`; }
+}
+
+async function deleteUser(btn) {
+  const acc = accounts.find((a) => a.id === Number(btn.dataset.accId));
+  const last = btn.dataset.last === 'true';
+  const { email, name } = btn.dataset;
+  const msg = last
+    ? `<b>${esc(name)}</b> é o único usuário de <b>${esc(acc?.name || 'empresa')}</b>. Serão apagados também <b>todos os dados da empresa</b>: entregas, clientes, entregadores, rotas e histórico.
+       ${acc?.billing?.state && ['ativo', 'aguardando', 'atrasado'].includes(acc.billing.state) ? ' A assinatura no Asaas será cancelada.' : ''}
+       Ficam só os registros financeiros (plano e pagamentos).`
+    : `O usuário <b>${esc(name)}</b> e o histórico dele (registros de uso, ações e sugestões) serão apagados. A empresa e os outros usuários continuam.`;
+  const r = await ask({
+    title: 'Excluir usuário?',
+    message: `${msg}<br><br>Antes de excluir, um backup do histórico é enviado para <b>${esc(email)}</b> (com cópia para você). Não dá para desfazer.`,
+    fields: [{ name: 'confirm', label: 'Digite o e-mail do usuário para confirmar', placeholder: email, required: true }],
+    ok: 'Excluir', danger: true,
+  });
+  if (!r) return;
+  if (r.confirm.trim().toLowerCase() !== email.toLowerCase()) { toast('O e-mail digitado não confere. Nada foi excluído.', 'error'); return; }
+  btn.disabled = true;
+  try {
+    const out = await api(`/api/admin/users/${btn.dataset.delUser}`, { method: 'DELETE' });
+    toast(out.org_deleted ? 'Usuário e dados da empresa excluídos. Backup enviado por e-mail.'
+      : `Usuário excluído. Backup enviado por e-mail.${out.promoted ? ` ${out.promoted} agora é dono.` : ''}`, 'success');
+    if (out.org_deleted) openUsers.delete(Number(btn.dataset.accId));
+    await loadAccounts();
+  } catch (err) { btn.disabled = false; toast(err.message, 'error'); }
 }
 
 const BILL = {
@@ -148,6 +196,15 @@ function planCell(a) {
 }
 
 $('accRows').addEventListener('click', async (e) => {
+  const tog = e.target.closest('[data-users]');
+  if (tog) {
+    const id = Number(tog.dataset.users);
+    if (openUsers.has(id)) openUsers.delete(id); else openUsers.add(id);
+    renderAccounts();
+    return;
+  }
+  const del = e.target.closest('[data-del-user]');
+  if (del) { deleteUser(del); return; }
   const btn = e.target.closest('[data-acc]');
   if (!btn) return;
   const body = btn.dataset.extend ? { extend_trial_days: Number(btn.dataset.extend) } : { exempt: btn.dataset.exempt === 'true' };
