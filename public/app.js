@@ -263,6 +263,7 @@ async function getLink(id) {
 // Escolher um cliente na busca coloca ele na fila; "Adicionar todos" cria as entregas de uma vez.
 const cust = { list: [], active: -1, timer: null, seq: 0, queue: [] };
 const inQueue = (id) => cust.queue.some((c) => c.id === id);
+const MAX_QTY = 99;
 const hasDeliveryToday = (id) => state.deliveries.some((d) => d.customer_id === id && d.status === 'pendente');
 
 function clearSearch() {
@@ -276,8 +277,12 @@ function clearSearch() {
 }
 
 function queueCustomer(c) {
-  if (inQueue(c.id)) toast(`${c.name || 'Esse cliente'} já está na fila.`);
-  else cust.queue.push(c);
+  const q = cust.queue.find((x) => x.id === c.id);
+  if (q) {
+    // escolher de novo o mesmo cliente soma mais uma entrega para ele
+    q.qty = Math.min((q.qty || 1) + 1, MAX_QTY);
+    toast(`${c.name || 'Esse cliente'}: ${q.qty} entregas.`);
+  } else cust.queue.push({ ...c, qty: 1 });
   clearSearch();
   renderQueue();
   $('linkName').focus();
@@ -285,9 +290,10 @@ function queueCustomer(c) {
 
 function renderQueue() {
   const n = cust.queue.length;
+  const total = cust.queue.reduce((t, c) => t + (c.qty || 1), 0);
   $('custQueue').classList.toggle('hidden', !n);
   $('queueAdd').classList.toggle('hidden', !n);
-  $('queueAdd').innerHTML = `${icon('check')} Adicionar ${n === 1 ? 'o cliente' : `os ${n}`} à rota`;
+  $('queueAdd').innerHTML = `${icon('check')} ${total > n ? `Adicionar ${total} entregas` : `Adicionar ${n === 1 ? 'o cliente' : `os ${n}`} à rota`}`;
   $('linkSubmit').classList.toggle('primary', !n);
   $('queueTitle').textContent = `Fila (${n})`;
   $('queueList').innerHTML = cust.queue.map((c) => `
@@ -295,6 +301,11 @@ function renderQueue() {
       + `${c.lat == null ? ' <span class="chip wait" title="Sem local salvo: depois de adicionar, envie o link para o cliente marcar no mapa">sem local: vai receber link</span>' : ''}`
       + `${hasDeliveryToday(c.id) ? ' <span class="chip info" title="Esse cliente já está nas entregas do dia">já tem entrega no dia</span>' : ''}</div>
       <div class="muted">${placeText(c)}</div></div>
+      <span class="qty-step" role="group" aria-label="Entregas para ${esc(c.name || 'o cliente')}">
+        <button type="button" class="small" data-qty="${c.id}" data-d="-1" ${(c.qty || 1) <= 1 ? 'disabled' : ''} aria-label="Uma entrega a menos">−</button>
+        <output title="Entregas para este cliente">${c.qty || 1}</output>
+        <button type="button" class="small" data-qty="${c.id}" data-d="1" ${(c.qty || 1) >= MAX_QTY ? 'disabled' : ''} aria-label="Uma entrega a mais">+</button>
+      </span>
       <button type="button" class="small shrink" data-unqueue="${c.id}" title="Tirar da fila" aria-label="Tirar ${esc(c.name || 'cliente')} da fila">${icon('x')}</button></li>`).join('');
 }
 
@@ -348,6 +359,12 @@ $('custSuggest').addEventListener('mousedown', (e) => {
   queueCustomer(cust.list[Number(li.dataset.i)]);
 });
 $('queueList').addEventListener('click', (e) => {
+  const step = e.target.closest('[data-qty]');
+  if (step) {
+    const c = cust.queue.find((x) => String(x.id) === step.dataset.qty);
+    if (c) c.qty = Math.min(Math.max((c.qty || 1) + Number(step.dataset.d), 1), MAX_QTY);
+    return renderQueue();
+  }
   const id = e.target.closest('[data-unqueue]')?.dataset.unqueue;
   if (!id) return;
   cust.queue = cust.queue.filter((c) => String(c.id) !== id);
@@ -370,14 +387,15 @@ async function addQueue() {
   try {
     const { results } = await api('/api/deliveries/customers', {
       method: 'POST',
-      body: { date: $('date').value, customer_ids: queue.map((c) => c.id), driver_id: $('linkDriver').value || null },
+      body: { date: $('date').value, items: queue.map((c) => ({ customer_id: c.id, quantity: c.qty || 1 })), driver_id: $('linkDriver').value || null },
     });
     const byId = new Map(queue.map((c) => [c.id, c]));
     const ok = results.filter((r) => r.ok);
     const saved = ok.filter((r) => r.recurring).length;
     const needLink = ok.filter((r) => !r.recurring);
     const failed = results.filter((r) => !r.ok);
-    let html = `<p class="note ok" style="margin:.6rem 0 0">${icon('check')} ${plural(ok.length, 'entrega adicionada', 'entregas adicionadas')}${saved ? `, ${saved} no local salvo` : ''}.</p>`;
+    const items = ok.reduce((t, r) => t + (r.quantity || 1), 0);
+    let html = `<p class="note ok" style="margin:.6rem 0 0">${icon('check')} ${plural(ok.length, 'cliente adicionado', 'clientes adicionados')}${items > ok.length ? ` (${items} entregas)` : ''}${saved ? `, ${saved} no local salvo` : ''}.</p>`;
     if (failed.length) {
       html += `<p class="note" style="margin:.4rem 0 0">Não encontrados (talvez apagados): ${failed.map((r) => esc(byId.get(r.customer_id)?.name || `#${r.customer_id}`)).join(', ')}.</p>`;
     }
@@ -461,7 +479,8 @@ $('bulkAdd').addEventListener('click', async () => {
     const bad = results.filter((r) => !r.ok);
     const rec = results.filter((r) => r.recurring).length;
     const okN = results.length - bad.length;
-    $('bulkResult').innerHTML = `<p class="note ${bad.length ? '' : 'ok'}" style="margin:0">${icon('check')} ${okN} de ${results.length} localizadas${rec ? ` (${rec} no local salvo do cliente)` : ''}.</p>`
+    const items = results.reduce((n, r) => n + (r.quantity || 1), 0);
+    $('bulkResult').innerHTML = `<p class="note ${bad.length ? '' : 'ok'}" style="margin:0">${icon('check')} ${okN} de ${results.length} localizadas${rec ? ` (${rec} no local salvo do cliente)` : ''}${items > results.length ? `, ${items} entregas no total` : ''}.</p>`
       + (bad.length ? `<p class="warn" style="margin:.4rem 0 0">Sem localização: ${bad.map((b) => esc(b.name || `#${b.id}`)).join(', ')}. Use o botão de pino na lista para marcar no mapa.</p>` : '');
     $('bulkText').value = '';
     await refresh(true);
@@ -527,10 +546,10 @@ function deliveryItem(d) {
       ${pend
         ? `<input type="checkbox" class="sel" data-sel="${d.id}" ${state.selected.has(d.id) ? 'checked' : ''} aria-label="Selecionar ${esc(d.customer_name || 'entrega')}">`
         : '<span style="width:1.05rem;flex:0 0 auto"></span>'}
-      <span class="badge" style="background:${color}">${d.stop_order || '•'}</span>
+      <span class="badge" style="background:${color}">${stopLabel(d)}</span>
       <div class="grow">
         <div class="who"><span class="title" data-focus="${d.id}" role="button" tabindex="0">${esc(d.customer_name || 'Sem nome')}</span>
-          ${d.eta && pend ? `<span class="eta">≈ ${esc(d.eta)}</span>` : ''}${statusChip(d)}${customerChip(d)}</div>
+          ${qtyChip(d.quantity)}${d.eta && pend ? `<span class="eta">≈ ${esc(d.eta)}</span>` : ''}${statusChip(d)}${customerChip(d)}</div>
         <div class="meta">${where}</div>
         ${d.reference ? `<div class="meta">📝 ${esc(d.reference)}</div>` : ''}
         ${d.notes ? `<div class="meta"><i>${esc(d.notes)}</i></div>` : ''}
@@ -676,6 +695,7 @@ $('deliveries').addEventListener('click', async (e) => {
       title: 'Editar entrega',
       fields: [
         { name: 'customer_name', label: 'Nome do cliente', value: d.customer_name || '' },
+        { name: 'quantity', label: 'Quantidade de entregas para este cliente', type: 'number', value: String(d.quantity || 1) },
         { name: 'notes', label: 'Observações internas (o cliente não vê)', type: 'textarea', value: d.notes || '', placeholder: 'Ex.: apto 32, ponto de referência, cobrar na entrega' },
       ],
       ok: 'Salvar',
@@ -748,9 +768,9 @@ function render(fit = false) {
     const color = d.status !== 'pendente' ? '#9aa4ae' : d.driver_id ? driverColor(d.driver_id) : '#555';
     const drName = driverById(d.driver_id)?.name;
     const marker = L.marker([d.lat, d.lng], {
-      icon: numberedIcon(d.stop_order || '•', color), draggable: d.status === 'pendente', title: d.customer_name || 'Sem nome',
+      icon: numberedIcon(stopLabel(d), color), draggable: d.status === 'pendente', title: d.customer_name || 'Sem nome',
     })
-      .bindPopup(`<b>${esc(d.customer_name || 'Sem nome')}</b><br>${esc(drName ? `Entregador: ${drName}` : 'Sem entregador')}${d.reference ? `<br>📝 ${esc(d.reference)}` : ''}${d.notes ? `<br><i>${esc(d.notes)}</i>` : ''}${d.eta ? `<br>Chegada ≈ ${esc(d.eta)}` : ''}${d.status === 'pendente' ? '<br><span class="muted">Arraste o pino para ajustar</span>' : ''}`)
+      .bindPopup(`<b>${esc(d.customer_name || 'Sem nome')}</b>${d.quantity > 1 ? ` · 📦 ${d.quantity} entregas` : ''}<br>${esc(drName ? `Entregador: ${drName}` : 'Sem entregador')}${d.reference ? `<br>📝 ${esc(d.reference)}` : ''}${d.notes ? `<br><i>${esc(d.notes)}</i>` : ''}${d.eta ? `<br>Chegada ≈ ${esc(d.eta)}` : ''}${d.status === 'pendente' ? '<br><span class="muted">Arraste o pino para ajustar</span>' : ''}`)
       .addTo(layers);
     marker.on('click', () => { if (!isMobile()) focusDelivery(d.id, { pan: false, scroll: true }); });
     marker.on('dragend', async () => {

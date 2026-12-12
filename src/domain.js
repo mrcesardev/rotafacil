@@ -177,7 +177,7 @@ async function anonymizeCustomer(q, orgId, customerId) {
 // ---------- leituras ----------
 const DELIVERY_SELECT = `
   SELECT d.id, d.date, d.customer_id, c.name AS customer_name, c.phone, d.driver_id,
-         d.lat, d.lng, d.address, d.reference, d.location_source, d.raw_input, d.source, d.notes,
+         d.lat, d.lng, d.address, d.reference, d.location_source, d.raw_input, d.source, d.notes, d.quantity,
          d.status, d.completed_at, d.public_token, d.customer_confirmed_at, d.created_at,
          cs.route_id, cs.seq AS stop_order, cs.eta AS eta_at
   FROM deliveries d

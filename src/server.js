@@ -5,7 +5,7 @@ const express = require('express');
 const { version: APP_VERSION } = require('../package.json');
 const { createDb, migrate } = require('./db');
 const auth = require('./auth');
-const { resolveLocation, splitBulk } = require('./location');
+const { resolveLocation, splitBulk, parseQuantity, MAX_QUANTITY } = require('./location');
 const { planDriverRoute, PlanError } = require('./planning');
 const recipient = require('./recipient');
 const telemetry = require('./telemetry');
@@ -21,6 +21,14 @@ const STATUSES = ['pendente', 'entregue', 'falhou'];
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
+}
+
+/** Quantidade de entregas vinda da API: vazio vale 1; fora de 1 a 99 é erro. */
+function quantityOf(v) {
+  if (v == null || v === '') return 1;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1 || n > MAX_QUANTITY) throw new HttpError(400, `Quantidade de entregas deve ser de 1 a ${MAX_QUANTITY}.`);
+  return n;
 }
 
 function createApp({ db }) {
@@ -301,7 +309,7 @@ function createApp({ db }) {
    * Cria a entrega. Cliente com telefone já conhecido é reaproveitado e, se a
    * entrega veio sem local, usa o último local dele.
    */
-  async function createDelivery(q, req, { date, name, phone, customerId = null, driverId, notes, loc, rawInput, source, locationSource }) {
+  async function createDelivery(q, req, { date, name, phone, customerId = null, driverId, notes, loc, rawInput, source, locationSource, quantity = 1 }) {
     const c = await D.findOrCreateCustomer(q, req.org.id, { name, phone, customerId });
     let place = loc;
     let locSource = locationSource;
@@ -313,17 +321,17 @@ function createApp({ db }) {
       }
     }
     const d = await q.one(
-      `INSERT INTO deliveries (org_id, date, customer_id, driver_id, lat, lng, address, reference, location_source, raw_input, source, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
+      `INSERT INTO deliveries (org_id, date, customer_id, driver_id, lat, lng, address, reference, location_source, raw_input, source, notes, quantity)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
       [req.org.id, date, c.id, driverId, place?.lat ?? null, place?.lng ?? null, clean(place?.address), clean(place?.reference, 300),
-        place ? locSource : null, clean(rawInput, 2000), source, clean(notes)],
+        place ? locSource : null, clean(rawInput, 2000), source, clean(notes), parseQuantity(quantity)],
     );
     if (place && locSource !== 'recorrente') {
       await D.savePlace(q, req.org.id, c.id, { lat: place.lat, lng: place.lng, address: clean(place.address) });
     }
     await ev(req, q, {
       type: 'delivery.created', deliveryId: d.id, driverId,
-      data: { source, location: place ? locSource : null, recurring_customer: !c.is_new, matched_by: c.matched_by },
+      data: { source, location: place ? locSource : null, recurring_customer: !c.is_new, matched_by: c.matched_by, quantity: parseQuantity(quantity) },
     });
     return { id: d.id, recurring: !c.is_new && locSource === 'recorrente', matchedBy: c.matched_by };
   }
@@ -352,6 +360,7 @@ function createApp({ db }) {
       customerId: Number.isInteger(Number(b.customer_id)) && Number(b.customer_id) > 0 ? Number(b.customer_id) : null,
       driverId: driver?.id ?? null,
       notes: b.notes, loc, rawInput: b.input, source: 'manual', locationSource: lat != null ? 'manual' : 'colado',
+      quantity: quantityOf(b.quantity),
     }));
     res.status(201).json({
       delivery: await D.getDelivery(db, req.org, created.id), recurring: created.recurring, matched_by: created.matchedBy, warning,
@@ -374,28 +383,35 @@ function createApp({ db }) {
         if (known.length === 1) {
           const created = await db.tx((q) => createDelivery(q, req, {
             date, name: null, phone: null, customerId: known[0].id, driverId: driver?.id ?? null,
-            loc: null, rawInput: it.input, source: 'colado', locationSource: 'colado',
+            loc: null, rawInput: it.input, source: 'colado', locationSource: 'colado', quantity: it.quantity,
           }));
-          results.push({ id: created.id, name: it.input, ok: true, recurring: true, error: null });
+          results.push({ id: created.id, name: it.input, quantity: it.quantity, ok: true, recurring: true, error: null });
           continue;
         }
       }
       const loc = await resolveLocation(it.input);
       const created = await db.tx((q) => createDelivery(q, req, {
         date, name: clean(it.name, 120), phone: null, driverId: driver?.id ?? null,
-        loc: loc.error ? null : loc, rawInput: it.input, source: 'colado', locationSource: 'colado',
+        loc: loc.error ? null : loc, rawInput: it.input, source: 'colado', locationSource: 'colado', quantity: it.quantity,
       }));
-      results.push({ id: created.id, name: it.name, ok: !loc.error || created.recurring, recurring: created.recurring, error: created.recurring ? null : loc.error });
+      results.push({ id: created.id, name: it.name, quantity: it.quantity, ok: !loc.error || created.recurring, recurring: created.recurring, error: created.recurring ? null : loc.error });
     }
     res.json({ results });
   }));
 
-  // fila de clientes já cadastrados: cria uma entrega para cada um, de uma vez, no local salvo de cada cliente
+  // fila de clientes já cadastrados: cria uma entrega para cada um, de uma vez, no local salvo de cada cliente.
+  // items: [{ customer_id, quantity }] (quantity = entregas para o mesmo cliente, padrão 1); customer_ids ainda é aceito.
   app.post('/api/deliveries/customers', requireAuth, wrap(async (req, res) => {
     const date = dateOf(req, req.body.date);
     const driver = await ownDriver(db, req.org.id, req.body.driver_id);
-    const ids = [...new Set((Array.isArray(req.body.customer_ids) ? req.body.customer_ids : [])
-      .map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 300);
+    const raw = Array.isArray(req.body.items) ? req.body.items
+      : (Array.isArray(req.body.customer_ids) ? req.body.customer_ids : []).map((id) => ({ customer_id: id }));
+    const qty = new Map();
+    for (const it of raw) {
+      const id = Number(it?.customer_id);
+      if (Number.isInteger(id) && id > 0 && !qty.has(id)) qty.set(id, quantityOf(it.quantity));
+    }
+    const ids = [...qty.keys()].slice(0, 300);
     if (!ids.length) throw new HttpError(400, 'Selecione pelo menos um cliente.');
     const results = await db.tx(async (q) => {
       const known = new Set((await q.many(
@@ -406,9 +422,9 @@ function createApp({ db }) {
         if (!known.has(customerId)) { out.push({ customer_id: customerId, ok: false, error: 'Cliente não encontrado.' }); continue; }
         const created = await createDelivery(q, req, {
           date, name: null, phone: null, customerId, driverId: driver?.id ?? null,
-          loc: null, rawInput: null, source: 'manual', locationSource: 'colado',
+          loc: null, rawInput: null, source: 'manual', locationSource: 'colado', quantity: qty.get(customerId),
         });
-        out.push({ customer_id: customerId, id: created.id, ok: true, recurring: created.recurring });
+        out.push({ customer_id: customerId, id: created.id, quantity: qty.get(customerId), ok: true, recurring: created.recurring });
       }
       return out;
     });
@@ -459,15 +475,17 @@ function createApp({ db }) {
       const status = b.status === undefined ? d.status : STATUSES.includes(b.status) ? b.status : d.status;
       const driver = b.driver_id === undefined ? { id: d.driver_id } : await ownDriver(q, req.org.id, b.driver_id);
       const driverId = driver?.id ?? null;
+      const quantity = b.quantity === undefined ? d.quantity : quantityOf(b.quantity);
       await q.query(
         `UPDATE deliveries SET customer_id = $2, lat = $3, lng = $4, location_source = $5, address = $6, notes = $7,
          status = $8, completed_at = CASE WHEN $8 = 'pendente' THEN NULL WHEN status = $8 THEN completed_at ELSE now() END,
-         driver_id = $9 WHERE id = $1`,
+         driver_id = $9, quantity = $10 WHERE id = $1`,
         [d.id, customerId, lat, lng, locSource, b.address === undefined ? d.address : clean(b.address),
-          b.notes === undefined ? d.notes : clean(b.notes), status, driverId],
+          b.notes === undefined ? d.notes : clean(b.notes), status, driverId, quantity],
       );
       if (driverId !== d.driver_id) await ev(req, q, { type: 'delivery.assigned', deliveryId: d.id, driverId });
       if (status !== d.status) await ev(req, q, { type: 'delivery.status', deliveryId: d.id, driverId, data: { status, by: 'operador' } });
+      if (quantity !== d.quantity) await ev(req, q, { type: 'delivery.quantity', deliveryId: d.id, driverId, data: { from: d.quantity, to: quantity } });
       if (lat !== d.lat || lng !== d.lng) {
         await ev(req, q, { type: 'delivery.located', deliveryId: d.id, data: { source: locSource } });
         if (lat != null) await D.savePlace(q, req.org.id, customerId, { lat, lng });
@@ -610,10 +628,10 @@ function createApp({ db }) {
     const r = await routeByToken(req.params.token);
     if (!r) throw new HttpError(404, 'Rota não encontrada.');
     const stops = await db.many(
-      `SELECT d.id, c.name AS customer_name, c.phone, d.address, d.notes, d.reference, d.lat, d.lng, d.status,
+      `SELECT d.id, c.name AS customer_name, c.phone, d.address, d.notes, d.reference, d.lat, d.lng, d.status, d.quantity,
               cs.seq AS stop_order, cs.eta AS eta_at
        FROM current_stops cs JOIN deliveries d ON d.id = cs.delivery_id JOIN customers c ON c.id = d.customer_id
-       WHERE cs.route_id = $1 ORDER BY cs.seq`,
+       WHERE cs.route_id = $1 ORDER BY cs.seq NULLS LAST, d.completed_at, d.id`,
       [r.id],
     );
     res.json({

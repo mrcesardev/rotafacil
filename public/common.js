@@ -170,6 +170,15 @@ function fmtDuration(s) {
   return min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min} min`;
 }
 
+/** Chip "3 entregas" quando o mesmo destinatário recebe mais de uma entrega na parada. */
+function qtyChip(n) {
+  return n > 1 ? `<span class="chip qty" title="${n} entregas para este destinatário">📦 ${n} entregas</span>` : '';
+}
+/** Número da parada na rota; concluída fica fora da sequência (✓), pendente ainda sem rota (•). */
+function stopLabel(s) {
+  return s.status !== 'pendente' ? '✓' : s.stop_order || '•';
+}
+
 function numberedIcon(n, color, hl = false) {
   return L.divIcon({
     className: '',

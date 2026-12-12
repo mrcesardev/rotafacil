@@ -33,8 +33,8 @@ async function load(fit = false) {
   const next = data.stops.find((s) => s.status === 'pendente');
   for (const s of data.stops) {
     const color = s.status !== 'pendente' ? '#999' : s === next ? '#0f7b5f' : COLORS[0];
-    L.marker([s.lat, s.lng], { icon: numberedIcon(s.stop_order, color) })
-      .bindPopup(`<b>${s.stop_order}. ${esc(s.customer_name || 'Cliente')}</b>`).addTo(layer);
+    L.marker([s.lat, s.lng], { icon: numberedIcon(stopLabel(s), color) })
+      .bindPopup(`<b>${s.stop_order ? `${s.stop_order}. ` : ''}${esc(s.customer_name || 'Cliente')}</b>${s.quantity > 1 ? `<br>📦 ${s.quantity} entregas` : ''}`).addTo(layer);
     bounds.push([s.lat, s.lng]);
   }
   if (fit && bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 16 });
@@ -56,8 +56,8 @@ async function load(fit = false) {
       return `
       <div class="card stop done">
         <div class="head">
-          <span class="badge" style="background:${color}">${s.stop_order}</span>
-          <div style="flex:1;min-width:0"><div class="title">${esc(s.customer_name || 'Cliente')} ${label}</div>
+          <span class="badge" style="background:${color}">${stopLabel(s)}</span>
+          <div style="flex:1;min-width:0"><div class="title">${esc(s.customer_name || 'Cliente')} ${qtyChip(s.quantity)} ${label}</div>
             ${s.notes ? `<div class="muted"><i>${esc(s.notes)}</i></div>` : ''}</div>
           <button type="button" class="small" data-status="pendente" data-id="${s.id}">Desfazer</button>
         </div>
@@ -67,9 +67,9 @@ async function load(fit = false) {
     <div class="card stop ${cls}">
       ${isNext ? '<div class="tag">Próxima entrega</div>' : ''}
       <div class="head">
-        <span class="badge" style="background:${color}">${s.stop_order}</span>
+        <span class="badge" style="background:${color}">${stopLabel(s)}</span>
         <div style="flex:1;min-width:0">
-          <div class="title">${esc(s.customer_name || 'Cliente')}</div>
+          <div class="title">${esc(s.customer_name || 'Cliente')} ${qtyChip(s.quantity)}</div>
           <div class="muted">${[s.eta ? `Previsão ≈ ${esc(s.eta)}` : '', esc(s.address || '')].filter(Boolean).join(' · ')}</div>
           ${s.reference ? `<div class="ref">📝 ${esc(s.reference)}</div>` : ''}
           ${s.notes ? `<div class="muted" style="margin-top:.25rem"><i>${esc(s.notes)}</i></div>` : ''}

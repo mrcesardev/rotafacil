@@ -2,7 +2,9 @@
 /**
  * Gera uma nova versão da rota de um entregador para um dia.
  * - parte da posição atual do entregador (ou da base padrão);
- * - paradas já concluídas mantêm a ordem; as pendentes são otimizadas;
+ * - só as entregas pendentes entram na rota nova, numeradas de 1 a n;
+ * - as já concluídas (entregue / não entregue) continuam ligadas à rota, sem
+ *   número nem previsão, para o link do entregador e os relatórios;
  * - o link do entregador (routes.token) é o mesmo em todas as versões.
  */
 const { randomToken } = require('./auth');
@@ -32,10 +34,10 @@ async function planDriverRoute(db, org, driver, date, { createdBy = 'operador', 
   );
   if (!pending.length) throw new PlanError('Nenhuma entrega pendente com localização para este entregador.');
 
-  // concluídas da versão atual continuam no início, na mesma ordem
+  // concluídas da versão atual: ficam na rota, mas fora da sequência
   const done = await db.many(
     `SELECT cs.delivery_id FROM current_stops cs JOIN deliveries d ON d.id = cs.delivery_id
-     WHERE cs.driver_id = $1 AND cs.date = $2 AND d.status <> 'pendente' ORDER BY cs.seq`,
+     WHERE cs.driver_id = $1 AND cs.date = $2 AND d.status <> 'pendente' ORDER BY d.completed_at, d.id`,
     [driver.id, date],
   );
 
@@ -73,10 +75,10 @@ async function planDriverRoute(db, org, driver, date, { createdBy = 'operador', 
       [route.id, v, start.lat, start.lng, start.source, baseTime, result.distance_m, result.duration_s,
         JSON.stringify(geometry), result.engine, result.matrixSource, createdBy],
     );
-    const ids = [...done.map((d) => d.delivery_id), ...result.stopIds];
-    const seqs = ids.map((_, i) => i + 1);
+    const ids = [...result.stopIds, ...done.map((d) => d.delivery_id)];
+    const seqs = [...result.stopIds.map((_, i) => i + 1), ...done.map(() => null)];
     const base = new Date(baseTime).getTime();
-    const etas = [...done.map(() => null), ...result.arrivals.map((s) => new Date(base + s * 1000).toISOString())];
+    const etas = [...result.arrivals.map((s) => new Date(base + s * 1000).toISOString()), ...done.map(() => null)];
     await q.query(
       `INSERT INTO route_stops (plan_id, delivery_id, seq, eta)
        SELECT $1, unnest($2::bigint[]), unnest($3::int[]), unnest($4::timestamptz[])`,
