@@ -148,12 +148,30 @@ async function resolveLocation(input, opts = {}) {
  * Cada linha com localização vira uma entrega; o texto antes do link vira o nome.
  * Também entende o formato de "exportar conversa": "21/11/2026 10:02 - Maria: localização: https://..."
  */
+/** Quantidade máxima de entregas para o mesmo destinatário numa linha. */
+const MAX_QUANTITY = 99;
+// "Maria - 3", "Maria - 3x", "Maria - 3 entregas": nome, separador e quantidade no fim
+const NAME_QTY = /^(.*?)\s*[-–|]\s*(\d{1,2})\s*(?:x|un\.?|unid\.?|entregas?)?$/i;
+
+/** Quantidade de entregas válida (1 a 99); vazio ou inválido vale 1. */
+function parseQuantity(v) {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_QUANTITY ? n : 1;
+}
+
+/**
+ * Separa o texto colado em itens, um por linha: { name, input, quantity }.
+ * Formato: <nome> - <quantidade> <link ou coordenadas>. Sem quantidade, vale 1.
+ * Ex.: "Maria - 3 https://maps.app.goo.gl/…" = 3 entregas para a Maria no mesmo local.
+ * Também aceita "Maria Souza - 2" (cliente já cadastrado, usa o local salvo).
+ */
 function splitBulk(text) {
   const items = [];
   for (const rawLine of String(text || '').split(/\r?\n/)) {
     let line = rawLine.trim();
     if (!line) continue;
     let name = '';
+    let quantity = 1;
     const exp = line.match(/^\[?\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?\]?\s*-?\s*([^:]+):\s*(.*)$/);
     if (exp) { name = exp[1].trim(); line = exp[2].trim(); }
     line = line.replace(/^(localiza[cç][aã]o|location)\s*:\s*/i, '');
@@ -163,16 +181,27 @@ function splitBulk(text) {
     if (coords && !(coords[1].includes('.') && coords[2].includes('.'))) coords = null; // "Rua 12, 345" não é coordenada
     const cut = url ? url.index : coords ? coords.index + coords[0].indexOf(coords[1]) : -1;
     if (cut >= 0) {
-      const before = line.slice(0, cut).replace(/[-–:|]+\s*$/, '').trim();
+      let before = line.slice(0, cut).replace(/[-–:|]+\s*$/, '').trim();
+      const q = before.match(NAME_QTY);
+      if (q) { quantity = parseQuantity(q[2]); before = q[1].trim(); }
+      else if (/^\d{1,2}$/.test(before) && name) { quantity = parseQuantity(before); before = ''; } // "João Silva: 3 link"
       if (!name && before) name = before;
-    } else if (!name) {
-      // "Nome - endereço" (sem link): separa no primeiro " - "
-      const m = line.match(/^(.{2,60}?)\s+[-–|]\s+(.+)$/);
-      if (m) { name = m[1].trim(); input = m[2].trim(); }
+      if (cut > 0) input = line.slice(cut).trim();
+    } else {
+      const q = line.match(NAME_QTY);
+      if (q && q[1].trim()) {
+        // "Maria Souza - 2": cliente conhecido pelo nome, com a quantidade
+        quantity = parseQuantity(q[2]);
+        input = q[1].trim();
+      } else if (!name) {
+        // "Nome - endereço" (sem link): separa no primeiro " - "
+        const m = line.match(/^(.{2,60}?)\s+[-–|]\s+(.+)$/);
+        if (m) { name = m[1].trim(); input = m[2].trim(); }
+      }
     }
-    items.push({ name, input });
+    items.push({ name, input, quantity });
   }
   return items;
 }
 
-module.exports = { extractCoords, resolveLocation, resolveShortLink, geocode, searchAddress, splitBulk };
+module.exports = { extractCoords, resolveLocation, resolveShortLink, geocode, searchAddress, splitBulk, parseQuantity, MAX_QUANTITY };

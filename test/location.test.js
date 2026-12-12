@@ -63,3 +63,22 @@ test('texto colado com várias mensagens', () => {
   near(extractCoords(items[1].input), -23.57, -46.66);
   assert.strictEqual(items[2].input, 'Rua Augusta, 1500, São Paulo');
 });
+
+test('quantidade de entregas na linha colada: nome - quantidade link', () => {
+  const items = splitBulk([
+    'Maria - 3 https://maps.app.goo.gl/abc',
+    'Maria - https://maps.app.goo.gl/abc',
+    'Ana - 2 -23.5489, -46.6388',
+    'Loja 2 - 4x https://maps.google.com/?q=-23.56,-46.65',
+    'Maria Souza - 2',
+    'Pedro - Rua das Flores, 10, Campinas',
+    'Zé - 0 https://maps.app.goo.gl/abc',
+  ].join('\n'));
+  assert.deepStrictEqual(items.map((i) => [i.name, i.quantity]), [
+    ['Maria', 3], ['Maria', 1], ['Ana', 2], ['Loja 2', 4], ['', 2], ['Pedro', 1], ['Zé', 1],
+  ]);
+  assert.strictEqual(items[0].input, 'https://maps.app.goo.gl/abc');
+  near(extractCoords(items[2].input), -23.5489, -46.6388);
+  assert.strictEqual(items[4].input, 'Maria Souza', 'cliente conhecido pelo nome');
+  assert.strictEqual(items[5].input, 'Rua das Flores, 10, Campinas', 'número da casa não vira quantidade');
+});

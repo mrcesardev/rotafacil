@@ -145,6 +145,10 @@ a.btn.primary { color: var(--accent-text); }
 .chip.wait { color: var(--warn-text); background: var(--warn-bg); border-color: transparent; }
 .chip.bad { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
 .chip.info { color: var(--info); background: var(--info-soft); border-color: transparent; }
+.chip.qty { color: var(--text); background: var(--warn-bg); border-color: transparent; font-weight: 600; }
+.qty-step { display: inline-flex; align-items: center; gap: .15rem; flex: 0 0 auto; }
+.qty-step button { min-width: 1.9rem; padding: .15rem .4rem; }
+.qty-step output { min-width: 1.6rem; text-align: center; font-weight: 600; }
 .status-entregue { color: var(--ok); }
 .status-falhou { color: var(--danger); }
 

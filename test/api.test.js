@@ -167,7 +167,7 @@ test('mover uma entrega de entregador tira ela da rota antiga sem apagar o hist�
   await call(`/api/deliveries/${lia.id}`, { method: 'PUT', body: { driver_id: carlos.id } });
 });
 
-test('entregador: marca com GPS e recalcula pela posição, mantendo a numeração', async () => {
+test('entregador: marca com GPS e recalcula pela posição só com as pendentes', async () => {
   const routes = (await call('/api/routes/plan', { method: 'POST', body: { date: DATE, driver_ids: [carlos.id] } })).data.routes;
   const token = routes.find((x) => x.driver_id === carlos.id).token;
 
@@ -183,9 +183,19 @@ test('entregador: marca com GPS e recalcula pela posição, mantendo a numeraç�
   r = await call(`/api/driver/${token}/start`, { method: 'POST', body: { lat: -23.515, lng: -46.615 }, ...anon });
   assert.strictEqual(r.status, 200, JSON.stringify(r.data));
   page = await call(`/api/driver/${token}`, anon);
+  // a rota nova numera só as pendentes; a já entregue continua no link, mas fora da sequência e sem previsão
   assert.deepStrictEqual(page.data.stops.map((s) => [s.stop_order, s.customer_name, s.status]), [
-    [1, 'Lia', 'entregue'], [2, 'José', 'pendente'], [3, 'Maria', 'pendente'],
+    [1, 'José', 'pendente'], [2, 'Maria', 'pendente'], [null, 'Lia', 'entregue'],
   ]);
+  assert.ok(page.data.stops[0].eta, 'a primeira pendente tem previsão');
+  assert.strictEqual(page.data.stops[2].eta, null);
+  const lia = (await deliveries()).find((d) => d.customer_name === 'Lia');
+  assert.deepStrictEqual([lia.stop_order, lia.status, !!lia.route_id], [null, 'entregue', true], 'a concluída segue ligada à rota');
+  // desfazer a entrega volta a parada para a rota (ainda sem número até recalcular)
+  r = await call(`/api/driver/${token}/stops/${first.id}`, { method: 'POST', body: { status: 'pendente' }, ...anon });
+  assert.strictEqual(r.status, 200);
+  r = await call(`/api/driver/${token}/stops/${first.id}`, { method: 'POST', body: { status: 'entregue' }, ...anon });
+  assert.strictEqual(r.status, 200);
   assert.strictEqual(page.data.start.lat, -23.515);
   const positions = await db.many('SELECT source FROM driver_positions WHERE driver_id = $1 ORDER BY recorded_at', [carlos.id]);
   assert.deepStrictEqual(positions.map((p) => p.source), ['whatsapp', 'gps'], 'histórico de posições');
@@ -194,7 +204,7 @@ test('entregador: marca com GPS e recalcula pela posição, mantendo a numeraç�
 
   assert.strictEqual((await call(`/api/driver/${token}/start`, { method: 'POST', body: { lat: 'x', lng: 1 }, ...anon })).status, 400);
   assert.strictEqual((await call('/api/driver/token-invalido', anon)).status, 404);
-  r = await call(`/api/driver/${token}/stops/${page.data.stops[1].id}`, { method: 'POST', body: { status: 'falhou', notes: 'cliente ausente' }, ...anon });
+  r = await call(`/api/driver/${token}/stops/${page.data.stops.find((s) => s.customer_name === 'José').id}`, { method: 'POST', body: { status: 'falhou', notes: 'cliente ausente' }, ...anon });
   assert.strictEqual(r.status, 200);
   const jose = (await deliveries()).find((d) => d.customer_name === 'José');
   assert.strictEqual(jose.status, 'falhou');
@@ -285,6 +295,46 @@ test('fila de clientes: vários clientes cadastrados viram entregas de uma vez',
   assert.deepStrictEqual([ds.find((d) => d.customer_id === rui.customer_id).lat, ds.find((d) => d.customer_id === sem.customer_id).lat], [-23.53, null]);
 
   assert.strictEqual((await call('/api/deliveries/customers', { method: 'POST', body: { date: DAY, customer_ids: [] } })).status, 400);
+});
+
+test('quantidade de entregas para o mesmo destinatário (fila, colagem, edição)', async () => {
+  const DAY = '2026-11-27';
+  const ana = (await call('/api/deliveries', { method: 'POST', body: { date: DAY, customer_name: 'Ana Qtd', phone: '11955550011', lat: -23.52, lng: -46.62 } })).data.delivery;
+  assert.strictEqual(ana.quantity, 1, 'sem quantidade vale 1');
+  const bento = (await call('/api/deliveries', { method: 'POST', body: { date: DAY, customer_name: 'Bento Qtd', phone: '11955550012', lat: -23.53, lng: -46.63, quantity: 2 } })).data.delivery;
+  assert.strictEqual(bento.quantity, 2);
+  assert.strictEqual((await call('/api/deliveries', { method: 'POST', body: { date: DAY, customer_name: 'X', quantity: 0 } })).status, 400);
+  assert.strictEqual((await call('/api/deliveries', { method: 'POST', body: { date: DAY, customer_name: 'X', quantity: 100 } })).status, 400);
+
+  // fila: quantidade por cliente; uma parada só por cliente
+  const OTHER = '2026-11-28';
+  let r = await call('/api/deliveries/customers', {
+    method: 'POST', body: { date: OTHER, items: [{ customer_id: ana.customer_id, quantity: 3 }, { customer_id: bento.customer_id }] },
+  });
+  assert.strictEqual(r.status, 201);
+  assert.deepStrictEqual(r.data.results.map((x) => x.quantity), [3, 1]);
+  let ds = await deliveries(OTHER);
+  assert.strictEqual(ds.length, 2);
+  assert.strictEqual(ds.find((d) => d.customer_id === ana.customer_id).quantity, 3);
+  r = await call('/api/deliveries/customers', { method: 'POST', body: { date: OTHER, items: [{ customer_id: ana.customer_id, quantity: 'muitas' }] } });
+  assert.strictEqual(r.status, 400);
+
+  // colagem: "nome - quantidade link"; sem quantidade = 1; cliente conhecido pelo nome com quantidade
+  r = await call('/api/deliveries/bulk', {
+    method: 'POST',
+    body: { date: '2026-11-29', text: 'Caio - 4 https://maps.google.com/?q=-23.54,-46.64\nDora - -23.55, -46.65\nAna Qtd - 2' },
+  });
+  assert.deepStrictEqual(r.data.results.map((x) => [x.name, x.quantity, x.ok]), [['Caio', 4, true], ['Dora', 1, true], ['Ana Qtd', 2, true]]);
+  ds = await deliveries('2026-11-29');
+  assert.deepStrictEqual(ds.map((d) => [d.customer_name, d.quantity]).sort(), [['Ana Qtd', 2], ['Caio', 4], ['Dora', 1]]);
+
+  // edição
+  const caio = ds.find((d) => d.customer_name === 'Caio');
+  r = await call(`/api/deliveries/${caio.id}`, { method: 'PUT', body: { quantity: '5' } });
+  assert.strictEqual(r.data.quantity, 5);
+  assert.strictEqual((await call(`/api/deliveries/${caio.id}`, { method: 'PUT', body: { quantity: -1 } })).status, 400);
+  const ev = await db.one(`SELECT data FROM events WHERE type = 'delivery.quantity' AND delivery_id = $1`, [caio.id]);
+  assert.deepStrictEqual(ev.data, { from: 4, to: 5 });
 });
 
 test('outra empresa não enxerga nem mexe nos dados', async () => {

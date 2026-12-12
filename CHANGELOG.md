@@ -14,6 +14,17 @@ A `1.0.0` marca o lançamento com cobrança real.
 
 ## [Não lançado]
 
+### Adicionado
+- Quantidade de entregas por destinatário: uma parada com N entregas, sem precisar lançar o cliente N vezes.
+  - Colar do WhatsApp: formato `nome - quantidade link` (ex.: `Maria - 3 https://maps.app.goo.gl/…`); sem quantidade vale 1.
+    `Maria Souza - 2` (sem link) usa o local salvo do cliente.
+  - Fila de clientes: botões − / + em cada cliente; escolher o mesmo cliente de novo soma uma entrega.
+  - Editar entrega: campo de quantidade. A quantidade aparece na lista, no mapa, no histórico, no CSV e no link do entregador.
+
+### Alterado
+- Recalcular a rota gera uma rota nova só com as entregas pendentes, numeradas de 1 a n. As já concluídas
+  (entregue / não entregue) saem da sequência, mas continuam no link do entregador (em "Concluídas") e nos relatórios.
+
 ## [0.9.0] - 2026-12-12
 
 Primeira versão numerada. Reúne tudo o que foi feito até aqui.

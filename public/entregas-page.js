@@ -91,7 +91,7 @@ function row(d) {
     ? `<span class="dot" style="background:${colorOf[d.driver_id] || 'var(--border-strong)'}"></span>${esc(d.driver_name || 'Entregador removido')}`
     : '<span class="muted">Sem entregador</span>';
   return `<tr>
-    <td class="cell-main">${esc(d.customer_name || 'Cliente apagado (LGPD)')}${d.stop_order ? ` <span class="muted hist-seq">#${d.stop_order}</span>` : ''}
+    <td class="cell-main">${esc(d.customer_name || 'Cliente apagado (LGPD)')}${d.stop_order ? ` <span class="muted hist-seq">#${d.stop_order}</span>` : ''} ${qtyChip(d.quantity)}
       ${d.phone ? `<div class="muted hist-sub">${esc(fmtPhone(d.phone))}</div>` : ''}
       ${d.notes ? `<div class="muted hist-sub">${esc(d.notes)}</div>` : ''}</td>
     <td data-label="Entregador"><span class="hist-driver">${who}</span></td>
@@ -212,9 +212,9 @@ $('csv').addEventListener('click', async () => {
       const s = v == null ? '' : String(v);
       return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const head = ['Data', 'Cliente', 'Telefone', 'Entregador', 'Ordem', 'Situação', 'Previsão', 'Concluída', 'Endereço', 'Referência', 'Latitude', 'Longitude', 'Observações'];
+    const head = ['Data', 'Cliente', 'Telefone', 'Entregador', 'Ordem', 'Quantidade', 'Situação', 'Previsão', 'Concluída', 'Endereço', 'Referência', 'Latitude', 'Longitude', 'Observações'];
     const lines = all.map((d) => [
-      brDate(d.date), d.customer_name, d.phone, d.driver_name || (d.driver_id ? '' : 'Sem entregador'), d.stop_order,
+      brDate(d.date), d.customer_name, d.phone, d.driver_name || (d.driver_id ? '' : 'Sem entregador'), d.stop_order, d.quantity,
       (CHIP[d.status] || [, d.status])[1], d.eta, d.completed_at ? hhmm(d.completed_at) : '',
       d.address, d.reference, d.lat, d.lng, d.notes,
     ]);
