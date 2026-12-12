@@ -20,6 +20,10 @@ A `1.0.0` marca o lançamento com cobrança real.
     `Maria Souza - 2` (sem link) usa o local salvo do cliente.
   - Fila de clientes: botões − / + em cada cliente; escolher o mesmo cliente de novo soma uma entrega.
   - Editar entrega: campo de quantidade. A quantidade aparece na lista, no mapa, no histórico, no CSV e no link do entregador.
+- Google Maps opcional (desligado se não houver credenciais no `.env`):
+  - Otimização de rota pela Route Optimization API, com cota mensal de paradas (`GOOGLE_MAX_STOPS_MONTH`, padrão 5000);
+    se o Google falhar ou a cota acabar, volta para VROOM/OSRM.
+  - Endereços em texto buscados no Google Geocoding (`GOOGLE_MAPS_API_KEY`), com o Nominatim de reserva.
 
 ### Alterado
 - Recalcular a rota gera uma rota nova só com as entregas pendentes, numeradas de 1 a n. As já concluídas

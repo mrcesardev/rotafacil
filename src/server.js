@@ -702,6 +702,7 @@ function createApp({ db }) {
       osrm: !!process.env.OSRM_URL,
       vroom: !!process.env.VROOM_URL,
       version: APP_VERSION,
+      google: require('./routing/google').isEnabled(),
     });
   });
 
