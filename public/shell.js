@@ -1,7 +1,7 @@
 /* Casca do painel: menu lateral, proteção de login e menu no celular.
    Cada página chama `Shell.boot('chave')` e recebe os dados da conta (/api/me). */
 /** Versão do painel (front). Mantida igual à do package.json pelo teste test/version.test.js. */
-const APP_VERSION = '0.9.0';
+const APP_VERSION = '0.10.0';
 
 const NAV = [
   { group: 'Operação', items: [

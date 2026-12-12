@@ -14,6 +14,8 @@ A `1.0.0` marca o lançamento com cobrança real.
 
 ## [Não lançado]
 
+## [0.10.0] - 2026-12-12
+
 ### Adicionado
 - Quantidade de entregas por destinatário: uma parada com N entregas, sem precisar lançar o cliente N vezes.
   - Colar do WhatsApp: formato `nome - quantidade link` (ex.: `Maria - 3 https://maps.app.goo.gl/…`); sem quantidade vale 1.
@@ -68,5 +70,6 @@ Primeira versão numerada. Reúne tudo o que foi feito até aqui.
 - Script de instalação da VPS e script de demonstração (`npm run demo`).
 - Limpeza automática de dados vencidos (LGPD).
 
-[Não lançado]: https://github.com/mrcesardev/rotafacil/compare/v0.9.0...HEAD
+[Não lançado]: https://github.com/mrcesardev/rotafacil/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/mrcesardev/rotafacil/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mrcesardev/rotafacil/releases/tag/v0.9.0
