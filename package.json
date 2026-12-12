@@ -1,6 +1,6 @@
 {
   "name": "rotafacil",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "description": "Roteirizador de entregas com vários entregadores, sem APIs pagas (OpenStreetMap + OSRM + VROOM).",
   "main": "src/server.js",
