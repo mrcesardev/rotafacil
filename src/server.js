@@ -2,6 +2,7 @@
 const path = require('node:path');
 const crypto = require('node:crypto');
 const express = require('express');
+const { version: APP_VERSION } = require('../package.json');
 const { createDb, migrate } = require('./db');
 const auth = require('./auth');
 const { resolveLocation, splitBulk } = require('./location');
@@ -682,12 +683,13 @@ function createApp({ db }) {
       satelliteAttribution: process.env.SATELLITE_ATTRIBUTION || '',
       osrm: !!process.env.OSRM_URL,
       vroom: !!process.env.VROOM_URL,
+      version: APP_VERSION,
     });
   });
 
   app.get('/api/health', wrap(async (req, res) => {
     await db.query('SELECT 1');
-    res.json({ ok: true });
+    res.json({ ok: true, version: APP_VERSION });
   }));
 
   // ---------- Front-end ----------

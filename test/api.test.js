@@ -46,6 +46,13 @@ test.after(async () => {
 let carlos;
 let bia;
 
+test('health e config informam a versão do sistema', async () => {
+  const { version } = require('../package.json');
+  const h = await call('/api/health', anon);
+  assert.deepStrictEqual(h.data, { ok: true, version });
+  assert.strictEqual((await call('/api/config', anon)).data.version, version);
+});
+
 test('cadastro cria empresa + dono; sessão guardada só como hash', async () => {
   assert.strictEqual((await call('/api/me')).status, 401);
   const r = await call('/api/auth/register', { method: 'POST', body: { org_name: 'Loja Teste', user_name: 'Ana Dona', email: 'a@b.com', password: '12345678' } });

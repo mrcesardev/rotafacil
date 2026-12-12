@@ -1,5 +1,8 @@
 /* Casca do painel: menu lateral, proteção de login e menu no celular.
    Cada página chama `Shell.boot('chave')` e recebe os dados da conta (/api/me). */
+/** Versão do painel (front). Mantida igual à do package.json pelo teste test/version.test.js. */
+const APP_VERSION = '0.9.0';
+
 const NAV = [
   { group: 'Operação', items: [
     { key: 'inicio', href: '/painel', label: 'Início', icon: 'grid' },
@@ -56,7 +59,8 @@ const Shell = {
         <span class="avatar-sm">${esc(initials(me.user.name))}</span>
         <div class="grow"><div class="nm">${esc(me.user.name)}</div><div class="muted">${me.user.role === 'dono' ? 'Dono' : 'Operador'}</div></div>
         <button type="button" class="icon ghost" id="navLogout" aria-label="Sair" title="Sair">${icon('logout')}</button>
-      </div>`;
+      </div>
+      <div class="nav-version">RotaFácil v${APP_VERSION}</div>`;
     const cur = groups.flatMap((g) => g.items).find((i) => i.key === active);
     const bar = document.getElementById('pagebar');
     if (bar) {
