@@ -458,12 +458,18 @@ document.addEventListener('click', async (e) => {
 });
 
 // confirmações dos clientes aparecem sem recarregar a página
-setInterval(() => {
+function autoRefresh() {
   if (!state.me || document.visibilityState !== 'visible' || state.picking) return;
   if (document.querySelector('dialog[open]')) return;
-  if (document.activeElement?.closest('#deliveries, #drivers')) return;
+  // pausa só enquanto a pessoa digita ou escolhe num campo da lista; botão ou
+  // caixa de seleção com foco não atrapalham (a seleção é mantida no refresh)
+  const el = document.activeElement;
+  if (el?.closest('#deliveries, #drivers') && el.matches('select, textarea, input:not([type=checkbox])')) return;
   refresh().catch(() => {});
-}, 30000);
+}
+setInterval(autoRefresh, 30000);
+// ao voltar para a página (ex.: depois de mandar o link no WhatsApp), atualiza na hora
+document.addEventListener('visibilitychange', autoRefresh);
 
 // ---------- entregas ----------
 $('bulkAdd').addEventListener('click', async () => {
@@ -553,7 +559,6 @@ function deliveryItem(d) {
         <div class="meta">${where}</div>
         ${d.reference ? `<div class="meta">📝 ${esc(d.reference)}</div>` : ''}
         ${d.notes ? `<div class="meta"><i>${esc(d.notes)}</i></div>` : ''}
-        ${state.openLink?.id === d.id ? shareBox(d, state.openLink.token) : ''}
         ${pend ? `<select class="inline" data-assign="${d.id}" aria-label="Entregador de ${esc(d.customer_name || 'entrega')}">${options}</select>` : ''}
       </div>
       <div class="tools">
@@ -562,6 +567,7 @@ function deliveryItem(d) {
         <button class="icon ghost" data-edit="${d.id}" title="Editar" aria-label="Editar">${icon('edit')}</button>
         <button class="icon ghost danger" data-del="${d.id}" title="Excluir" aria-label="Excluir">${icon('trash')}</button>
       </div>
+      ${state.openLink?.id === d.id ? shareBox(d, state.openLink.token) : ''}
     </li>`;
 }
 
