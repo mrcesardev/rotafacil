@@ -14,6 +14,14 @@ A `1.0.0` marca o lançamento com cobrança real.
 
 ## [Não lançado]
 
+### Corrigido
+- Conta bloqueada (teste acabou, sem assinatura em dia) ainda conseguia operar por alguns caminhos. Agora também ficam
+  bloqueados: lançar pela fila de clientes, localizar endereço, editar entregador, editar entrega (menos status e
+  observação), gerar o link do cliente, revisar pino e criar entregas pelo WhatsApp.
+- Continua liberado o que fecha o que já está na rua (status da entrega, links do entregador e do cliente), a limpeza
+  (excluir entrega, arquivar entregador, excluir cliente) e a própria cobrança.
+- Novo teste percorre todas as rotas de escrita com a conta bloqueada: rota nova sem bloqueio faz o teste falhar.
+
 ## [0.10.0] - 2026-12-12
 
 ### Adicionado
