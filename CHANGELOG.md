@@ -14,6 +14,13 @@ A `1.0.0` marca o lançamento com cobrança real.
 
 ## [Não lançado]
 
+### Adicionado
+- Cobrança no painel admin: botão **Cobrança** em cada conta mostra plano, situação da assinatura, pago até, upgrade
+  pendente, ids do Asaas e o histórico (eventos do Asaas e ajustes da administração).
+  - **Conferir com o Asaas**: lê as faturas e a assinatura no Asaas e aplica o que o webhook não trouxe (pagamento,
+    atraso, estorno, chargeback, assinatura apagada). Cada situação entra uma vez só; cada conferência fica registrada.
+  - Isentar, tirar a isenção e estender o teste ficam no histórico com o e-mail de quem fez.
+
 ### Corrigido
 - Conta bloqueada (teste acabou, sem assinatura em dia) ainda conseguia operar por alguns caminhos. Agora também ficam
   bloqueados: lançar pela fila de clientes, localizar endereço, editar entregador, editar entrega (menos status e
