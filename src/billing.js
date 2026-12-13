@@ -280,6 +280,16 @@ function register(app, db, { wrap, requireAuth, requireOwner }) {
   }));
 }
 
+/**
+ * Eventos de pagamento que desfazem ou refazem um período já pago:
+ *  - estorno ou chargeback: o período que aquela mensalidade pagou deixa de contar;
+ *  - chargeback contestado e ganho (aguardando o repasse): o período volta a contar.
+ * PAYMENT_CHARGEBACK_DISPUTE (disputa aberta) e os estornos parciais ou ainda em
+ * andamento só ficam registrados em billing_events.
+ */
+const PAYMENT_LOST = ['PAYMENT_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED'];
+const PAYMENT_PAID = ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL'];
+
 const CLEAR_UPGRADE = 'upgrade_plan = NULL, upgrade_payment_id = NULL, upgrade_value = NULL, upgrade_invoice_url = NULL';
 
 /** Cancela no Asaas a cobrança de um upgrade que não foi pago (se houver). */
@@ -388,11 +398,14 @@ async function handleWebhook(db, body) {
         }
       } else if (['PAYMENT_DELETED', 'PAYMENT_OVERDUE', 'PAYMENT_REFUNDED'].includes(event) && pay.id === org.upgrade_payment_id) {
         await q.query(`UPDATE organizations SET ${CLEAR_UPGRADE} WHERE id = $1`, [org.id]);
+      } else if (PAYMENT_LOST.includes(event)) {
+        // diferença de um upgrade que já tinha sido aplicado: o plano não volta sozinho
+        console.warn(`[billing] ${event} na cobrança de upgrade ${pay.id} da org ${org.id} (plano ${upgradeTo}): revisar à mão.`);
       }
       return; // nunca mexe no status nem no período da assinatura
     }
 
-    if ((event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED') && pay?.dueDate) {
+    if (PAYMENT_PAID.includes(event) && pay?.dueDate) {
       // pagamento de um período novo: um downgrade agendado entra em vigor
       await q.query(
         `UPDATE organizations SET subscription_status = CASE WHEN subscription_status = 'canceled' THEN 'canceled' ELSE 'active' END,
@@ -400,6 +413,16 @@ async function handleWebhook(db, body) {
                 next_plan = CASE WHEN $2::date > COALESCE(paid_until, '1970-01-01') THEN NULL ELSE next_plan END,
                 paid_until = GREATEST(COALESCE(paid_until, '1970-01-01'), ($2::date + interval '1 month' - interval '1 day')::date)
          WHERE id = $1`,
+        [org.id, pay.dueDate],
+      );
+    } else if (PAYMENT_LOST.includes(event) && pay?.dueDate) {
+      // estorno/chargeback de mensalidade: se era o período pago mais recente, ele deixa de
+      // contar (o pago vai até a véspera do vencimento) e a conta fica em atraso, com a mesma
+      // carência de uma fatura vencida. Estorno de um mês antigo, já coberto por outros, só fica registrado.
+      await q.query(
+        `UPDATE organizations SET paid_until = ($2::date - 1),
+                subscription_status = CASE WHEN subscription_status IN ('active', 'pending') THEN 'overdue' ELSE subscription_status END
+         WHERE id = $1 AND paid_until BETWEEN $2::date AND ($2::date + interval '1 month' - interval '1 day')::date`,
         [org.id, pay.dueDate],
       );
     } else if (event === 'PAYMENT_OVERDUE') {
