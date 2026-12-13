@@ -70,6 +70,8 @@ function createApp({ db }) {
         const v = change.value || {};
         const org = await db.one('SELECT * FROM organizations WHERE whatsapp_phone_number_id = $1', [String(v.metadata?.phone_number_id || '')]);
         if (!org) continue;
+        // conta bloqueada: mensagens não viram entregas
+        if (!billing.billingState(org).can_operate) continue;
         const names = Object.fromEntries((v.contacts || []).map((c) => [c.wa_id, c.profile?.name]));
         for (const msg of v.messages || []) {
           let loc = null;
@@ -103,7 +105,15 @@ function createApp({ db }) {
   telemetry.register(app, db, { wrap, requireAuth });
   admin.register(app, db, { wrap, requireAuth });
   billing.register(app, db, { wrap, requireAuth, requireOwner: auth.requireOwner });
+  // Conta bloqueada (teste acabou, sem assinatura em dia): nada de operação nova.
+  // Fica liberado o que fecha o que já está na rua (status de entrega, links do
+  // entregador e do cliente), a limpeza (excluir/arquivar) e a própria cobrança.
+  // test/billing-gate.test.js percorre todas as rotas de escrita e cobra esta regra.
   const requireActive = billing.requireActive;
+  // editar entrega: mudar só o status ou a observação continua liberado
+  const CLOSE_OUT_FIELDS = new Set(['status', 'notes']);
+  const requireActiveToEdit = (req, res, next) => (
+    Object.keys(req.body || {}).every((k) => CLOSE_OUT_FIELDS.has(k)) ? next() : requireActive(req, res, next));
 
   // ---------- Autenticação e equipe ----------
   const sendSession = async (res, userId) => {
@@ -248,7 +258,7 @@ function createApp({ db }) {
   }));
 
   // ---------- Localização ----------
-  app.post('/api/parse', requireAuth, wrap(async (req, res) => {
+  app.post('/api/parse', requireAuth, requireActive, wrap(async (req, res) => {
     res.json(await resolveLocation(req.body.input));
   }));
 
@@ -271,7 +281,7 @@ function createApp({ db }) {
     res.status(201).json((await D.listDrivers(db, req.org.id)).find((x) => x.id === d.id));
   }));
 
-  app.put('/api/drivers/:id', requireAuth, wrap(async (req, res) => {
+  app.put('/api/drivers/:id', requireAuth, requireActive, wrap(async (req, res) => {
     const d = await ownDriver(db, req.org.id, req.params.id).catch(() => null);
     if (!d) throw new HttpError(404, 'Entregador não encontrado.');
     const b = req.body;
@@ -401,7 +411,7 @@ function createApp({ db }) {
 
   // fila de clientes já cadastrados: cria uma entrega para cada um, de uma vez, no local salvo de cada cliente.
   // items: [{ customer_id, quantity }] (quantity = entregas para o mesmo cliente, padrão 1); customer_ids ainda é aceito.
-  app.post('/api/deliveries/customers', requireAuth, wrap(async (req, res) => {
+  app.post('/api/deliveries/customers', requireAuth, requireActive, wrap(async (req, res) => {
     const date = dateOf(req, req.body.date);
     const driver = await ownDriver(db, req.org.id, req.body.driver_id);
     const raw = Array.isArray(req.body.items) ? req.body.items
@@ -448,7 +458,7 @@ function createApp({ db }) {
     res.json({ changed });
   }));
 
-  app.put('/api/deliveries/:id', requireAuth, wrap(async (req, res) => {
+  app.put('/api/deliveries/:id', requireAuth, requireActiveToEdit, wrap(async (req, res) => {
     const b = req.body;
     const out = await db.tx(async (q) => {
       const d = await q.one('SELECT * FROM deliveries WHERE id = $1 AND org_id = $2 FOR UPDATE', [Number(req.params.id) || 0, req.org.id]);
@@ -496,7 +506,7 @@ function createApp({ db }) {
   }));
 
   // gera (ou devolve) o link único para o cliente marcar o local e acompanhar a entrega
-  app.post('/api/deliveries/:id/link', requireAuth, wrap(async (req, res) => {
+  app.post('/api/deliveries/:id/link', requireAuth, requireActive, wrap(async (req, res) => {
     const d = await db.one('SELECT id, public_token FROM deliveries WHERE id = $1 AND org_id = $2', [Number(req.params.id) || 0, req.org.id]);
     if (!d) throw new HttpError(404, 'Entrega não encontrada.');
     let token = d.public_token;
@@ -605,7 +615,7 @@ function createApp({ db }) {
     res.json({ from, to, ...(await farFromPin(db, req.org.id, from, to)) });
   }));
 
-  app.post('/api/deliveries/:id/pin-review', requireAuth, wrap(async (req, res) => {
+  app.post('/api/deliveries/:id/pin-review', requireAuth, requireActive, wrap(async (req, res) => {
     try {
       res.json(await reviewPin(db, req.org, req.user.id, Number(req.params.id) || 0, req.body || {}));
     } catch (e) {
