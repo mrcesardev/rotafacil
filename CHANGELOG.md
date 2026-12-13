@@ -21,6 +21,10 @@ A `1.0.0` marca o lançamento com cobrança real.
 - Continua liberado o que fecha o que já está na rua (status da entrega, links do entregador e do cliente), a limpeza
   (excluir entrega, arquivar entregador, excluir cliente) e a própria cobrança.
 - Novo teste percorre todas as rotas de escrita com a conta bloqueada: rota nova sem bloqueio faz o teste falhar.
+- Estorno ou chargeback de mensalidade não tirava o acesso: o período continuava pago. Agora o período estornado deixa
+  de contar e a conta fica em atraso (carência de 7 dias a partir do novo fim do pago). Chargeback contestado e ganho
+  devolve o período. Novos eventos no webhook do Asaas: `PAYMENT_REFUNDED`, `PAYMENT_CHARGEBACK_REQUESTED`,
+  `PAYMENT_CHARGEBACK_DISPUTE` e `PAYMENT_AWAITING_CHARGEBACK_REVERSAL`.
 
 ## [0.10.0] - 2026-12-12
 
