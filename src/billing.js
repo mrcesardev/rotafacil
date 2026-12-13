@@ -161,6 +161,7 @@ function asaasClient() {
   return {
     createCustomer: (c) => call('POST', '/customers', c),
     createSubscription: (s) => call('POST', '/subscriptions', s),
+    getSubscription: (id) => call('GET', `/subscriptions/${encodeURIComponent(id)}`),
     updateSubscription: (id, s) => call('PUT', `/subscriptions/${encodeURIComponent(id)}`, s),
     deleteSubscription: (id) => call('DELETE', `/subscriptions/${encodeURIComponent(id)}`),
     createPayment: (p) => call('POST', '/payments', p),
@@ -443,6 +444,63 @@ async function handleWebhook(db, body) {
   }
 }
 
+/** Situação atual de cada cobrança no Asaas -> evento de webhook equivalente. */
+const STATUS_EVENT = {
+  RECEIVED: 'PAYMENT_RECEIVED', CONFIRMED: 'PAYMENT_RECEIVED', RECEIVED_IN_CASH: 'PAYMENT_RECEIVED',
+  OVERDUE: 'PAYMENT_OVERDUE', REFUNDED: 'PAYMENT_REFUNDED',
+  CHARGEBACK_REQUESTED: 'PAYMENT_CHARGEBACK_REQUESTED', CHARGEBACK_DISPUTE: 'PAYMENT_CHARGEBACK_DISPUTE',
+  AWAITING_CHARGEBACK_REVERSAL: 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL',
+};
+
+/** Registra no histórico de cobrança uma ação que não veio do Asaas (admin, conferência). */
+async function logBillingAction(db, orgId, event, { actor = null, detail = null } = {}) {
+  await db.query(
+    `INSERT INTO billing_events (event_id, event, org_id, actor_email, detail) VALUES ($1, $2, $3, $4, $5)`,
+    [`${event.toLowerCase()}:${crypto.randomUUID()}`, event, orgId, actor, detail ? JSON.stringify(detail) : null],
+  );
+}
+
+/**
+ * Confere uma conta com o Asaas: lê a situação atual das cobranças e da assinatura
+ * e passa pelo mesmo tratamento do webhook o que não chegou (event_id
+ * `resync:<cobrança>:<status>`, então cada situação entra uma vez só).
+ * Cobranças de upgrade só entram se forem o upgrade ainda pendente: um upgrade
+ * antigo, já aplicado, não pode desfazer uma troca de plano feita depois.
+ */
+async function reconcileOrg(db, orgId, { actor = null } = {}) {
+  const org = await db.one('SELECT * FROM organizations WHERE id = $1', [orgId]);
+  if (!org) throw new BillingError(404, 'Conta não encontrada.');
+  if (!org.asaas_customer_id) throw new BillingError(400, 'Esta conta nunca assinou: não há nada no Asaas para conferir.');
+  const asaas = asaasClient();
+  const before = billingState(org);
+  const seen = new Set((await db.many('SELECT event_id FROM billing_events WHERE org_id = $1', [orgId])).map((r) => r.event_id));
+
+  const pays = ((await asaas.customerPayments(org.asaas_customer_id)).data || [])
+    .filter((p) => !p.deleted && STATUS_EVENT[p.status] && p.dueDate)
+    .filter((p) => p.subscription || p.id === org.upgrade_payment_id)
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  const bodies = pays.map((p) => ({ id: `resync:${p.id}:${p.status}`, event: STATUS_EVENT[p.status], payment: p }));
+  const live = org.asaas_subscription_id && ['pending', 'active', 'overdue'].includes(org.subscription_status);
+  if (live) {
+    const sub = await asaas.getSubscription(org.asaas_subscription_id);
+    if (sub.deleted || (sub.status && sub.status !== 'ACTIVE')) {
+      bodies.push({ id: `resync:${sub.id}:${sub.deleted ? 'DELETED' : sub.status}`, event: 'SUBSCRIPTION_DELETED', subscription: sub });
+    }
+  }
+  const applied = [];
+  for (const body of bodies) {
+    if (seen.has(body.id)) continue;
+    await handleWebhook(db, body);
+    applied.push({ event: body.event, payment_id: body.payment?.id || null, due_date: body.payment?.dueDate || null });
+  }
+  const after = billingState(await db.one('SELECT * FROM organizations WHERE id = $1', [orgId]));
+  const changed = ['state', 'plan', 'paid_until', 'subscription_status'].some((k) => before[k] !== after[k]);
+  await logBillingAction(db, orgId, 'RESYNC', {
+    actor, detail: { checked: bodies.length, applied: applied.length, before: before.state, after: after.state, changed },
+  });
+  return { checked: bodies.length, applied, changed, before, after };
+}
+
 /** Bloqueia operações quando o teste acabou e não há assinatura em dia. */
 function requireActive(req, res, next) {
   const b = billingState(req.org);
@@ -468,5 +526,5 @@ async function checkDriverLimit(db, org) {
 }
 
 module.exports = {
-  PLANS, plans, TRIAL_DAYS, billingState, effectivePlan, upgradeCharge, asaasClient, validCpfCnpj, requireActive, checkDriverLimit, register, handleWebhook, BillingError, configured, enforced,
+  PLANS, plans, TRIAL_DAYS, billingState, effectivePlan, upgradeCharge, asaasClient, validCpfCnpj, requireActive, checkDriverLimit, register, handleWebhook, reconcileOrg, logBillingAction, BillingError, configured, enforced,
 };

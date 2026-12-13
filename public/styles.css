@@ -798,3 +798,10 @@ pre.stack { background: var(--panel-2); border: 1px solid var(--border); border-
 .acc-user-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
 .acc-user-list li { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; }
 .acc-user-list .hist-sub { display: block; }
+.acc-bill { display: grid; gap: .7rem; }
+.acc-bill-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .8rem; flex-wrap: wrap; }
+.acc-bill-facts { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin: 0; }
+.acc-bill-facts dt { font-size: .75rem; color: var(--muted); }
+.acc-bill-facts dd { margin: 0; font-weight: 500; }
+.acc-bill-events { width: 100%; font-size: .85rem; }
+.acc-bill-events td, .acc-bill-events th { padding: .3rem .5rem; text-align: left; vertical-align: top; }

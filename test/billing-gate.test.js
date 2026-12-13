@@ -42,6 +42,7 @@ const ALLOWED = {
   'DELETE /api/admin/users/:id': 'admin',
   'PUT /api/admin/errors/:id': 'admin',
   'PUT /api/admin/feedback/:id': 'admin',
+  'POST /api/admin/accounts/:id/billing/resync': 'admin',
 };
 
 let db;
