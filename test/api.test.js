@@ -457,13 +457,22 @@ test('LGPD: retenção apaga dados pessoais antigos e sessões vencidas', async 
      VALUES ($1, '2025-01-10', $2, -23.5, -46.6, 'Rua X', 'obs', 'manual', 'entregue', '2025-01-10 15:00Z') RETURNING id`,
     [org.id, c.id],
   );
+  // cliente antigo com entrega recente: nada dele pode ser apagado
+  const active = await db.one(`INSERT INTO customers (org_id, name, phone, created_at) VALUES ($1, 'Ativo', '118', now() - interval '400 days') RETURNING id`, [org.id]);
+  const recent = await db.one(
+    `INSERT INTO deliveries (org_id, date, customer_id, lat, lng, address, source)
+     VALUES ($1, current_date - 1, $2, -23.5, -46.6, 'Rua Y', 'manual') RETURNING id`,
+    [org.id, active.id],
+  );
   await db.query(`INSERT INTO sessions (token_hash, user_id, expires_at) SELECT 'velha', id, now() - interval '1 day' FROM users LIMIT 1`);
   const out = await D.purgeExpired(db);
   assert.ok(out.deliveries >= 1 && out.customers >= 1 && out.sessions >= 1, JSON.stringify(out));
   const d = await db.one('SELECT lat, address, notes, status FROM deliveries WHERE id = $1', [old.id]);
   assert.deepStrictEqual([d.lat, d.address, d.notes, d.status], [null, null, null, 'entregue']);
   assert.strictEqual((await db.one('SELECT name FROM customers WHERE id = $1', [c.id])).name, null);
-  assert.ok((await deliveries()).some((x) => x.lat != null), 'dados recentes continuam');
+  const kept = await db.one('SELECT lat, address FROM deliveries WHERE id = $1', [recent.id]);
+  assert.deepStrictEqual([kept.lat, kept.address], [-23.5, 'Rua Y'], 'dados recentes continuam');
+  assert.strictEqual((await db.one('SELECT name FROM customers WHERE id = $1', [active.id])).name, 'Ativo');
   await db.query('UPDATE organizations SET retention_days = 365 WHERE id = $1', [org.id]);
 });
 
