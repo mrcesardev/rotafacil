@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
-const { solve } = require('../src/routing/heuristic');
+const { solve, nearFirst } = require('../src/routing/heuristic');
 const { estimateMatrix } = require('../src/routing/matrix');
 const { planRoute } = require('../src/routing/optimizer');
 
@@ -88,6 +88,57 @@ test('planRoute() usa o VROOM quando configurado e cai no embutido se ele falhar
 
     process.env.VROOM_URL = 'http://127.0.0.1:1';
     assert.strictEqual((await planRoute({ start, stops })).engine, 'embutido');
+  } finally {
+    delete process.env.VROOM_URL;
+    srv.close();
+  }
+});
+
+test('nearFirst() desfaz rota que começa pelo mais distante, com e sem volta ao início', () => {
+  const line = [1, 2, 3, 4, 5].map((k) => ({ lat: start.lat + k * 0.01, lng: start.lng }));
+  const m = estimateMatrix([start, ...line]);
+  for (const returnToDepot of [false, true]) {
+    assert.deepStrictEqual(nearFirst({ durations: m.durations, order: [5, 4, 3, 2, 1], returnToDepot }), [1, 2, 3, 4, 5]);
+  }
+});
+
+test('nearFirst() mantém todas as paradas, adianta as entregas e respeita o limite de tempo extra', () => {
+  const mean = (m, order) => {
+    let prev = 0; let t = 0; let sum = 0;
+    for (const i of order) { t += m.durations[prev][i]; sum += t; prev = i; }
+    return sum / order.length;
+  };
+  for (let seed = 1; seed <= 10; seed++) {
+    const stops = randomStops(25, seed);
+    const m = estimateMatrix([start, ...stops]);
+    // mão única: ida e volta com tempos diferentes
+    const r = rng(seed + 100);
+    m.durations = m.durations.map((row) => row.map((v) => Math.round(v * (1 + r() * 0.5))));
+    for (const back of [false, true]) {
+      const { order } = solve({ durations: m.durations, nJobs: 25, returnToDepot: back });
+      const out = nearFirst({ durations: m.durations, order, returnToDepot: back, weight: 1, maxExtra: 0.1 });
+      assert.deepStrictEqual([...out].sort((a, b) => a - b), stops.map((_, i) => i + 1));
+      const before = tourCost(m, order, back); const after = tourCost(m, out, back);
+      assert.ok(after <= before * 1.1 + 1e-6);
+      assert.ok(after + mean(m, out) <= before + mean(m, order) + 1e-6);
+      assert.deepStrictEqual(nearFirst({ durations: m.durations, order, returnToDepot: back, weight: 0 }), order);
+    }
+  }
+});
+
+test('planRoute() com VROOM devolvendo do mais distante para o mais perto entrega primeiro quem está perto', async () => {
+  const stops = [1, 2, 3, 4].map((k) => ({ id: k, lat: start.lat + k * 0.01, lng: start.lng }));
+  const srv = http.createServer((req, res) => {
+    req.resume().on('end', () => res.end(JSON.stringify({
+      code: 0, routes: [{ steps: [4, 3, 2, 1].map((job) => ({ type: 'job', job })) }],
+    })));
+  }).listen(0);
+  await new Promise((r) => srv.once('listening', r));
+  try {
+    process.env.VROOM_URL = `http://127.0.0.1:${srv.address().port}`;
+    const res = await planRoute({ start, stops, returnToStart: true });
+    assert.strictEqual(res.engine, 'vroom');
+    assert.deepStrictEqual(res.stopIds, [1, 2, 3, 4]);
   } finally {
     delete process.env.VROOM_URL;
     srv.close();

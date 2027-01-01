@@ -3,6 +3,12 @@ const { buildMatrix } = require('./matrix');
 const heuristic = require('./heuristic');
 const google = require('./google');
 
+// peso de atender antes quem está perto (0 = só o menor tempo total)
+function nearFirstWeight() {
+  const w = Number(process.env.NEAR_FIRST_WEIGHT || 1);
+  return Number.isFinite(w) && w >= 0 ? w : 1;
+}
+
 /**
  * Otimiza a ordem das paradas de UM entregador, saindo de onde ele está.
  * (A escolha de quais entregas vão para cada entregador é do operador.)
@@ -25,7 +31,7 @@ async function planRoute({ start, stops, returnToStart = false, serviceSeconds =
       if (!reserved) {
         console.warn('[optimizer] cota mensal do Google atingida; usando VROOM/otimizador embutido.');
       } else {
-        const r = await google.optimizeRoute({ start, stops, returnToStart, serviceSeconds });
+        const r = await google.optimizeRoute({ start, stops, returnToStart, serviceSeconds, nearFirstWeight: nearFirstWeight() });
         return { engine: 'google', matrixSource: 'google', ...r };
       }
     } catch (e) {
@@ -35,6 +41,7 @@ async function planRoute({ start, stops, returnToStart = false, serviceSeconds =
     }
   }
 
+  const weight = nearFirstWeight();
   const matrix = await buildMatrix([start, ...stops]);
   const n = stops.length;
 
@@ -51,6 +58,9 @@ async function planRoute({ start, stops, returnToStart = false, serviceSeconds =
   if (!seq) {
     seq = heuristic.solve({ durations: matrix.durations, nJobs: n, returnToDepot: returnToStart }).order;
   }
+
+  // VROOM e embutido só minimizam o tempo total; aqui entra a preferência por quem está perto
+  seq = heuristic.nearFirst({ durations: matrix.durations, order: seq, returnToDepot: returnToStart, weight });
 
   let dist = 0;
   let dur = 0;

@@ -44,7 +44,11 @@ test('monta o pedido com uma parada por entrega e o entregador saindo da posiç�
   assert.strictEqual(req.model.shipments.length, 3);
   assert.deepStrictEqual(req.model.shipments[0].deliveries[0], {
     arrivalLocation: { latitude: -23.56, longitude: -46.64 }, duration: '120s',
+    // preferência por atender antes quem está perto: 60/h dividido pelas 3 paradas
+    timeWindows: [{ softEndTime: req.model.globalStartTime, costPerHourAfterSoftEndTime: 20 }],
   });
+  const off = google.buildRequest({ start, stops, returnToStart: true, serviceSeconds: 120, nearFirstWeight: 0 });
+  assert.strictEqual(off.model.shipments[0].deliveries[0].timeWindows, undefined);
   assert.strictEqual(req.model.vehicles.length, 1);
   assert.deepStrictEqual(req.model.vehicles[0].startLocation, { latitude: -23.55, longitude: -46.63 });
   assert.deepStrictEqual(req.model.vehicles[0].endLocation, req.model.vehicles[0].startLocation);

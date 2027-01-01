@@ -14,6 +14,10 @@ A `1.0.0` marca o lançamento com cobrança real.
 
 ## [Não lançado]
 
+### Corrigido
+- A rota não começa mais pelo ponto mais distante quando dá praticamente no mesmo começar por quem está perto.
+  Vale para Google, VROOM e otimizador embutido; ajuste com `NEAR_FIRST_WEIGHT` (padrão 1; 0 desliga).
+
 ## [0.10.0] - 2026-12-12
 
 ### Adicionado

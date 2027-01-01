@@ -98,19 +98,29 @@ function decodePolyline(str) {
   return coords;
 }
 
-function buildRequest({ start, stops, returnToStart, serviceSeconds }) {
+// início do modelo (padrão da API); os horários devolvidos são relativos a ele
+const MODEL_START = '1970-01-01T00:00:00Z';
+const COST_PER_HOUR = 60;
+
+function buildRequest({ start, stops, returnToStart, serviceSeconds, nearFirstWeight = 1 }) {
+  // Cada hora até chegar a uma parada também custa: assim o entregador atende
+  // primeiro quem está perto, em vez de ir ao mais distante e voltar entregando.
+  const waiting = nearFirstWeight > 0
+    ? { timeWindows: [{ softEndTime: MODEL_START, costPerHourAfterSoftEndTime: (COST_PER_HOUR * nearFirstWeight) / stops.length }] }
+    : {};
   return {
     model: {
+      globalStartTime: MODEL_START,
       shipments: stops.map((s) => ({
         label: String(s.id),
-        deliveries: [{ arrivalLocation: toLatLng(s), duration: `${Math.round(serviceSeconds)}s` }],
+        deliveries: [{ arrivalLocation: toLatLng(s), duration: `${Math.round(serviceSeconds)}s`, ...waiting }],
       })),
       vehicles: [{
         label: 'entregador',
         travelMode: 'DRIVING',
         startLocation: toLatLng(start),
         ...(returnToStart ? { endLocation: toLatLng(start) } : {}),
-        costPerHour: 60, // minimiza o tempo total
+        costPerHour: COST_PER_HOUR, // minimiza o tempo total
         costPerKilometer: 1, // e desempata pela distância
       }],
     },
@@ -150,7 +160,7 @@ function parseResponse(body, { start, stops, returnToStart }) {
   };
 }
 
-async function optimizeRoute({ start, stops, returnToStart = false, serviceSeconds = 180 }, { fetchImpl = fetch } = {}) {
+async function optimizeRoute({ start, stops, returnToStart = false, serviceSeconds = 180, nearFirstWeight = 1 }, { fetchImpl = fetch } = {}) {
   const c = credentials();
   const tk = await accessToken({ fetchImpl });
   const res = await fetchImpl(`${API}/projects/${encodeURIComponent(c.project_id)}:optimizeTours`, {
@@ -160,7 +170,7 @@ async function optimizeRoute({ start, stops, returnToStart = false, serviceSecon
       'Content-Type': 'application/json',
       'X-Goog-User-Project': c.project_id,
     },
-    body: JSON.stringify(buildRequest({ start, stops, returnToStart, serviceSeconds })),
+    body: JSON.stringify(buildRequest({ start, stops, returnToStart, serviceSeconds, nearFirstWeight })),
     signal: AbortSignal.timeout(60000),
   });
   const body = await res.json().catch(() => ({}));
