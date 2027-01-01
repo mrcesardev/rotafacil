@@ -333,6 +333,7 @@ src/
   reports.js           relatório por entregador (entregas, km, pontualidade)
   auth.js              senhas, sessões (hash) e papéis (dono/operador)
   location.js          leitura de links/coordenadas/endereços do WhatsApp
+  signup.js            cadastro público de clientes por empresa (/<slug>/cadastro) e conferência
   recipient.js         área pública do destinatário (marcar local e acompanhar)
   telemetry.js         coleta própria: erros, uso do painel e sugestões (com limpeza de dados pessoais)
   admin.js             painel de administração do SaaS (ADMIN_EMAILS), exclusão de usuários

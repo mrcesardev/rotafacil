@@ -502,12 +502,18 @@ test('LGPD: retenção apaga dados pessoais antigos e sessões vencidas', async 
     [org.id, c.id],
   );
   await db.query(`INSERT INTO sessions (token_hash, user_id, expires_at) SELECT 'velha', id, now() - interval '1 day' FROM users LIMIT 1`);
+  // data relativa a hoje: com data fixa, o teste vencia junto com o prazo de retenção
+  const recent = await db.one(
+    `INSERT INTO deliveries (org_id, date, customer_id, lat, lng, source)
+     SELECT $1, current_date - 5, id, -23.5, -46.6, 'manual' FROM customers WHERE org_id = $1 AND name IS NOT NULL AND id <> $2 LIMIT 1 RETURNING id`,
+    [org.id, c.id],
+  );
   const out = await D.purgeExpired(db);
   assert.ok(out.deliveries >= 1 && out.customers >= 1 && out.sessions >= 1, JSON.stringify(out));
   const d = await db.one('SELECT lat, address, notes, status FROM deliveries WHERE id = $1', [old.id]);
   assert.deepStrictEqual([d.lat, d.address, d.notes, d.status], [null, null, null, 'entregue']);
   assert.strictEqual((await db.one('SELECT name FROM customers WHERE id = $1', [c.id])).name, null);
-  assert.ok((await deliveries()).some((x) => x.lat != null), 'dados recentes continuam');
+  assert.strictEqual((await db.one('SELECT lat FROM deliveries WHERE id = $1', [recent.id])).lat, -23.5, 'dados recentes continuam');
   await db.query('UPDATE organizations SET retention_days = 365 WHERE id = $1', [org.id]);
 });
 
