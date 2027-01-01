@@ -56,6 +56,16 @@ test('monta o pedido com uma parada por entrega e o entregador saindo da posiç�
   assert.strictEqual(noReturn.model.vehicles[0].endLocation, undefined);
 });
 
+test('atravessar a pé: o outro lado da pista vai como alternativa e volta como ponto de parada', () => {
+  const other = { lat: -23.5601, lng: -46.64 };
+  const crossings = { points: [start, ...stops, other], access: [[{ index: 0, walk: 0 }], [{ index: 1, walk: 0 }, { index: 4, walk: 50 }], [{ index: 2, walk: 0 }], [{ index: 3, walk: 0 }]] };
+  const req = google.buildRequest({ start, stops, crossings, returnToStart: false, serviceSeconds: 120 });
+  assert.deepStrictEqual(req.model.shipments.map((s) => s.deliveries.length), [2, 1, 1]);
+  assert.strictEqual(req.model.shipments[0].deliveries[1].duration, '170s');
+  const r = google.parseResponse({ routes: [{ visits: [{ shipmentIndex: 1 }, { visitRequestIndex: 1 }, { shipmentIndex: 2 }] }] }, { start, stops, crossings });
+  assert.deepStrictEqual(r.parking, [null, other, null]);
+});
+
 test('lê a resposta: ordem, chegadas, distância e traçado', () => {
   const body = {
     routes: [{

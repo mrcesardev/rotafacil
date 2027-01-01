@@ -163,7 +163,7 @@ function createApp({ db }) {
     id: o.id, name: o.name, timezone: o.timezone, today: D.todayIn(o.timezone),
     depot_address: o.depot_address, depot_lat: o.depot_lat, depot_lng: o.depot_lng,
     start_time: String(o.start_time).slice(0, 5), service_minutes: o.service_minutes,
-    return_to_start: o.return_to_start, retention_days: o.retention_days,
+    return_to_start: o.return_to_start, cross_on_foot: o.cross_on_foot, retention_days: o.retention_days,
     whatsapp_phone_number_id: o.whatsapp_phone_number_id,
   });
 
@@ -205,11 +205,13 @@ function createApp({ db }) {
     try {
       await db.query(
         `UPDATE organizations SET name = $2, depot_address = $3, depot_lat = $4, depot_lng = $5, start_time = $6,
-         service_minutes = $7, return_to_start = $8, whatsapp_phone_number_id = $9, timezone = $10, retention_days = $11
+         service_minutes = $7, return_to_start = $8, whatsapp_phone_number_id = $9, timezone = $10, retention_days = $11,
+         cross_on_foot = $12
          WHERE id = $1`,
         [o.id, clean(b.name, 120) || o.name, b.depot_address === undefined ? o.depot_address : clean(b.depot_address), lat, lng, start,
           service, b.return_to_start === undefined ? o.return_to_start : !!b.return_to_start,
-          b.whatsapp_phone_number_id === undefined ? o.whatsapp_phone_number_id : clean(b.whatsapp_phone_number_id, 40), tz, retention],
+          b.whatsapp_phone_number_id === undefined ? o.whatsapp_phone_number_id : clean(b.whatsapp_phone_number_id, 40), tz, retention,
+          b.cross_on_foot === undefined ? o.cross_on_foot : !!b.cross_on_foot],
       );
     } catch (e) {
       if (e.code === '23505') throw new HttpError(409, 'Esse número do WhatsApp já está ligado a outra conta.');
@@ -629,8 +631,10 @@ function createApp({ db }) {
     if (!r) throw new HttpError(404, 'Rota não encontrada.');
     const stops = await db.many(
       `SELECT d.id, c.name AS customer_name, c.phone, d.address, d.notes, d.reference, d.lat, d.lng, d.status, d.quantity,
-              cs.seq AS stop_order, cs.eta AS eta_at
+              cs.seq AS stop_order, cs.eta AS eta_at, rs.park_lat, rs.park_lng
        FROM current_stops cs JOIN deliveries d ON d.id = cs.delivery_id JOIN customers c ON c.id = d.customer_id
+       JOIN routes r ON r.id = cs.route_id
+       JOIN route_stops rs ON rs.plan_id = r.current_plan_id AND rs.delivery_id = cs.delivery_id
        WHERE cs.route_id = $1 ORDER BY cs.seq NULLS LAST, d.completed_at, d.id`,
       [r.id],
     );

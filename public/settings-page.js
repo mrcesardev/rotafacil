@@ -8,6 +8,7 @@ function fill() {
   $('startTime').value = me.start_time;
   $('serviceMin').value = me.service_minutes;
   $('returnStart').checked = me.return_to_start;
+  $('crossOnFoot').checked = me.cross_on_foot;
   $('timezone').value = me.timezone;
   $('retention').value = me.retention_days;
   $('waId').value = me.whatsapp_phone_number_id || '';
@@ -31,6 +32,7 @@ async function save(extra = {}) {
       start_time: $('startTime').value || '08:00',
       service_minutes: $('serviceMin').value,
       return_to_start: $('returnStart').checked,
+      cross_on_foot: $('crossOnFoot').checked,
       timezone: $('timezone').value,
       retention_days: $('retention').value,
       whatsapp_phone_number_id: $('waId').value,

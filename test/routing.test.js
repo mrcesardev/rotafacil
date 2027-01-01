@@ -5,6 +5,7 @@ const http = require('node:http');
 const { solve, nearFirst } = require('../src/routing/heuristic');
 const { estimateMatrix } = require('../src/routing/matrix');
 const { planRoute } = require('../src/routing/optimizer');
+const { fakeOsrm, point } = require('./fake-osrm');
 
 // gerador pseudoaleatório determinístico
 function rng(seed) {
@@ -143,4 +144,43 @@ test('planRoute() com VROOM devolvendo do mais distante para o mais perto entreg
     delete process.env.VROOM_URL;
     srv.close();
   }
+});
+
+test('pista dupla: só pelo retorno vai ao mais distante; atravessando a pé vai do mais perto ao mais longe', async () => {
+  const stops = [{ id: 1, ...point(200, 'A') }, ...[300, 700, 1100, 1500, 1900, 2300].map((x, i) => ({ id: i + 2, ...point(x, 'B') }))];
+  const osrm = await fakeOsrm();
+  process.env.OSRM_URL = osrm.url;
+  try {
+    const args = { start: point(0, 'A'), stops, serviceSeconds: 60 };
+    const drive = await planRoute(args);
+    assert.deepStrictEqual(drive.stopIds, [1, 7, 6, 5, 4, 3, 2]);
+    assert.ok(drive.parking.every((p) => p === null));
+
+    const walk = await planRoute({ ...args, crossOnFoot: true });
+    assert.deepStrictEqual(walk.stopIds, [1, 2, 3, 4, 5, 6, 7]);
+    assert.strictEqual(walk.parking[0], null);
+    // para no lado A, em frente a cada entrega do lado B
+    walk.parking.slice(1).forEach((p, i) => {
+      assert.ok(Math.abs(p.lat) < 1e-6);
+      assert.ok(Math.abs(p.lng - stops[i + 1].lng) < 1e-6);
+    });
+    assert.ok(walk.duration_s < drive.duration_s && walk.distance_m < drive.distance_m);
+  } finally {
+    delete process.env.OSRM_URL;
+    osrm.close();
+  }
+});
+
+test('atravessar a pé: rua com outro nome não conta e, sem OSRM, nada muda', async () => {
+  const stops = [700, 1500].map((x, i) => ({ id: i + 1, ...point(x, 'B') }));
+  const args = { start: point(0, 'A'), stops, crossOnFoot: true };
+  const osrm = await fakeOsrm({ nameB: 'Rua de Trás' });
+  process.env.OSRM_URL = osrm.url;
+  try {
+    assert.deepStrictEqual((await planRoute(args)).parking, [null, null]);
+  } finally {
+    delete process.env.OSRM_URL;
+    osrm.close();
+  }
+  assert.deepStrictEqual((await planRoute(args)).parking, [null, null]);
 });

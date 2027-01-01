@@ -14,6 +14,10 @@ A `1.0.0` marca o lançamento com cobrança real.
 
 ## [Não lançado]
 
+### Adicionado
+- Configuração "Em pista dupla, pode parar de um lado e atravessar a pé" (desligada por padrão; precisa do OSRM).
+  A rota escolhe de que lado parar em cada entrega, e o link do entregador navega até esse lado e avisa para atravessar.
+
 ### Corrigido
 - A rota não começa mais pelo ponto mais distante quando dá praticamente no mesmo começar por quem está perto.
   Vale para Google, VROOM e otimizador embutido; ajuste com `NEAR_FIRST_WEIGHT` (padrão 1; 0 desliga).
