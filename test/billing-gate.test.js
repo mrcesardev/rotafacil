@@ -31,6 +31,8 @@ const ALLOWED = {
   'POST /api/driver/:token/start': 'link do entregador: nunca deixar ninguém parado no meio da rota',
   'POST /api/driver/:token/stops/:id': 'link do entregador',
   'POST /api/r/:token': 'link do destinatário',
+  'POST /api/cadastro/:slug': 'página pública: responde 404, não cadastra (testado em signup.test.js)',
+  'DELETE /api/customer-signups/:id': 'limpeza',
   'POST /api/billing/subscribe': 'regularizar',
   'POST /api/billing/cancel': 'cobrança',
   'POST /webhooks/asaas': 'cobrança',

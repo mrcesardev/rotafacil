@@ -102,7 +102,7 @@ function searchCustomers(q, orgId, text, limit = 10) {
   const t = String(text || '').trim().slice(0, 100) || null;
   const digits = String(t || '').replace(/\D/g, '');
   return q.many(
-    `SELECT c.id, c.name, c.phone, c.created_at,
+    `SELECT c.id, c.name, c.phone, c.created_at, c.registered_at,
             (SELECT count(*) FROM deliveries d WHERE d.customer_id = c.id) AS deliveries,
             (SELECT max(date) FROM deliveries d WHERE d.customer_id = c.id) AS last_date,
             p.lat, p.lng, p.address, p.reference, p.verified_by, p.last_used_at AS place_used_at
@@ -113,7 +113,7 @@ function searchCustomers(q, orgId, text, limit = 10) {
        AND ($2::text IS NULL OR c.name_key LIKE '%' || rf_name_key($2) || '%'
             OR ($3 <> '' AND c.phone_digits LIKE '%' || $3 || '%'))
      ORDER BY ($3 <> '' AND c.phone_digits LIKE '%' || $3) DESC, (c.name_key = rf_name_key($2)) DESC NULLS LAST,
-              last_date DESC NULLS LAST, c.created_at DESC
+              COALESCE((SELECT max(date) FROM deliveries d WHERE d.customer_id = c.id), c.created_at::date) DESC, c.created_at DESC
      LIMIT $4`,
     [orgId, t, digits.length >= 4 ? digits : '', limit],
   );
@@ -166,6 +166,7 @@ async function anonymizeCustomer(q, orgId, customerId) {
   await q.query(
     `UPDATE customers SET name = NULL, phone = NULL, phone_digits = NULL, anonymized_at = now() WHERE id = $1`, [customerId]);
   await q.query('DELETE FROM customer_places WHERE customer_id = $1', [customerId]);
+  await q.query('DELETE FROM customer_signups WHERE customer_id = $1', [customerId]);
   await q.query(
     `UPDATE deliveries SET lat = NULL, lng = NULL, address = NULL, reference = NULL, raw_input = NULL, notes = NULL, public_token = NULL
      WHERE customer_id = $1`, [customerId]);
@@ -304,6 +305,10 @@ async function purgeExpired(db) {
      AND NOT EXISTS (SELECT 1 FROM deliveries d WHERE d.customer_id = c.id AND d.date >= ${cutoff})`)).rowCount;
   await db.query(
     `DELETE FROM customer_places cp USING customers c WHERE cp.customer_id = c.id AND c.anonymized_at IS NOT NULL`);
+  // pedidos de atualização que ninguém conferiu em 90 dias
+  await db.query(
+    `DELETE FROM customer_signups s USING customers c
+     WHERE s.customer_id = c.id AND (c.anonymized_at IS NOT NULL OR s.created_at < now() - interval '90 days')`);
   out.sessions = (await db.query('DELETE FROM sessions WHERE expires_at < now()')).rowCount;
   return out;
 }

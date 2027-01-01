@@ -14,6 +14,16 @@ A `1.0.0` marca o lançamento com cobrança real.
 
 ## [Não lançado]
 
+### Adicionado
+- Página pública de cadastro de clientes de cada empresa, em `/<slug>/cadastro`: nome, WhatsApp, localização e aceite (LGPD).
+  - O endereço é criado a partir do nome da empresa; o dono pode mudar ou desligar a página em Configurações.
+  - Em Clientes: link para copiar ou enviar pelo WhatsApp.
+  - Telefone que já é de um cliente não altera o cadastro: vira um pedido para a empresa aceitar ou recusar.
+
+### Corrigido
+- Na implantação com Vercel + VPS, o limite de tentativas por IP contava todos os clientes como um só, porque o Caddy
+  trocava o IP do cliente pelo da Vercel (`deploy/Caddyfile.api`; reinicie o Caddy ao atualizar).
+
 ## [0.11.0] - 2027-01-01
 
 ### Adicionado

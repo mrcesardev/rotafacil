@@ -49,15 +49,6 @@ function placePin(lat, lng, zoom) {
   $('confirmBtn').disabled = !isEditing();
 }
 
-function homeIcon() {
-  return L.divIcon({
-    className: '',
-    html: '<div class="pin" style="background:#0f7b5f;width:34px;height:34px"><span style="font-size:15px">🏠</span></div>',
-    iconSize: [34, 34],
-    iconAnchor: [17, 34],
-  });
-}
-
 function render() {
   const editMode = isEditing() && data.editable;
   $('form').classList.toggle('hidden', !editMode);
@@ -129,50 +120,8 @@ function renderStatus() {
 }
 
 // ---------- localização ----------
-$('gps').addEventListener('click', () => {
-  if (!navigator.geolocation) return toast('Seu celular não permite pegar a localização. Use a busca ou toque no mapa.');
-  const btn = $('gps');
-  btn.disabled = true;
-  btn.textContent = 'Pegando sua localização…';
-  navigator.geolocation.getCurrentPosition((pos) => {
-    placePin(pos.coords.latitude, pos.coords.longitude, 18);
-    btn.disabled = false;
-    btn.textContent = '📍 Usar minha localização atual';
-    toast(pos.coords.accuracy > 60
-      ? 'Localização aproximada. Arraste o pino até a entrada certa.'
-      : 'Confira se o pino está na entrada certa.');
-  }, (err) => {
-    btn.disabled = false;
-    btn.textContent = '📍 Usar minha localização atual';
-    toast(err.code === 1 ? 'Permissão negada. Use a busca ou toque no mapa.' : 'Não consegui pegar a localização. Use a busca ou toque no mapa.');
-  }, { enableHighAccuracy: true, timeout: 20000 });
-});
-
-async function doSearch() {
-  const q = $('search').value.trim();
-  if (q.length < 4) return toast('Digite pelo menos rua e número.');
-  $('searchBtn').disabled = true;
-  try {
-    const results = await api(`/api/r/${token}/search?q=${encodeURIComponent(q)}`);
-    $('results').innerHTML = results.length
-      ? results.map((r, i) => `<li><button type="button" class="small" data-i="${i}" style="text-align:left;width:100%">${esc(r.address)}</button></li>`).join('')
-      : '<li class="muted">Nada encontrado. Tente outro termo ou toque no mapa.</li>';
-    $('results').onclick = (e) => {
-      const b = e.target.closest('button[data-i]');
-      if (!b) return;
-      const r = results[Number(b.dataset.i)];
-      placePin(r.lat, r.lng, 18);
-      $('results').innerHTML = '';
-      toast('Ajuste o pino até a entrada certa.');
-    };
-  } catch (e) {
-    toast(e.message);
-  } finally {
-    $('searchBtn').disabled = false;
-  }
-}
-$('searchBtn').addEventListener('click', doSearch);
-$('search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } });
+wireGps(placePin);
+wireAddressSearch(`/api/r/${token}/search`, placePin);
 
 // ---------- confirmar ----------
 $('details').addEventListener('submit', async (e) => {

@@ -2,6 +2,12 @@
 # Só /api e /webhooks são atendidos: as páginas ficam na Vercel.
 {
 	email {$ACME_EMAIL}
+	# A Vercel repassa o IP do cliente em X-Forwarded-For. Sem isto o Caddy o troca pelo
+	# IP da Vercel, e todos os clientes dividem o mesmo limite de tentativas. A Vercel não
+	# tem IPs fixos, por isso vale para qualquer origem (ver "Limitações conhecidas" no guia).
+	servers {
+		trusted_proxies static 0.0.0.0/0 ::/0
+	}
 }
 
 {$API_DOMAIN} {
