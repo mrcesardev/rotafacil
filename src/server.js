@@ -70,6 +70,8 @@ function createApp({ db }) {
         const v = change.value || {};
         const org = await db.one('SELECT * FROM organizations WHERE whatsapp_phone_number_id = $1', [String(v.metadata?.phone_number_id || '')]);
         if (!org) continue;
+        // conta bloqueada: mensagens não viram entregas
+        if (!billing.billingState(org).can_operate) continue;
         const names = Object.fromEntries((v.contacts || []).map((c) => [c.wa_id, c.profile?.name]));
         for (const msg of v.messages || []) {
           let loc = null;
@@ -103,7 +105,15 @@ function createApp({ db }) {
   telemetry.register(app, db, { wrap, requireAuth });
   admin.register(app, db, { wrap, requireAuth });
   billing.register(app, db, { wrap, requireAuth, requireOwner: auth.requireOwner });
+  // Conta bloqueada (teste acabou, sem assinatura em dia): nada de operação nova.
+  // Fica liberado o que fecha o que já está na rua (status de entrega, links do
+  // entregador e do cliente), a limpeza (excluir/arquivar) e a própria cobrança.
+  // test/billing-gate.test.js percorre todas as rotas de escrita e cobra esta regra.
   const requireActive = billing.requireActive;
+  // editar entrega: mudar só o status ou a observação continua liberado
+  const CLOSE_OUT_FIELDS = new Set(['status', 'notes']);
+  const requireActiveToEdit = (req, res, next) => (
+    Object.keys(req.body || {}).every((k) => CLOSE_OUT_FIELDS.has(k)) ? next() : requireActive(req, res, next));
 
   // ---------- Autenticação e equipe ----------
   const sendSession = async (res, userId) => {
@@ -163,7 +173,7 @@ function createApp({ db }) {
     id: o.id, name: o.name, timezone: o.timezone, today: D.todayIn(o.timezone),
     depot_address: o.depot_address, depot_lat: o.depot_lat, depot_lng: o.depot_lng,
     start_time: String(o.start_time).slice(0, 5), service_minutes: o.service_minutes,
-    return_to_start: o.return_to_start, retention_days: o.retention_days,
+    return_to_start: o.return_to_start, cross_on_foot: o.cross_on_foot, retention_days: o.retention_days,
     whatsapp_phone_number_id: o.whatsapp_phone_number_id,
   });
 
@@ -205,11 +215,13 @@ function createApp({ db }) {
     try {
       await db.query(
         `UPDATE organizations SET name = $2, depot_address = $3, depot_lat = $4, depot_lng = $5, start_time = $6,
-         service_minutes = $7, return_to_start = $8, whatsapp_phone_number_id = $9, timezone = $10, retention_days = $11
+         service_minutes = $7, return_to_start = $8, whatsapp_phone_number_id = $9, timezone = $10, retention_days = $11,
+         cross_on_foot = $12
          WHERE id = $1`,
         [o.id, clean(b.name, 120) || o.name, b.depot_address === undefined ? o.depot_address : clean(b.depot_address), lat, lng, start,
           service, b.return_to_start === undefined ? o.return_to_start : !!b.return_to_start,
-          b.whatsapp_phone_number_id === undefined ? o.whatsapp_phone_number_id : clean(b.whatsapp_phone_number_id, 40), tz, retention],
+          b.whatsapp_phone_number_id === undefined ? o.whatsapp_phone_number_id : clean(b.whatsapp_phone_number_id, 40), tz, retention,
+          b.cross_on_foot === undefined ? o.cross_on_foot : !!b.cross_on_foot],
       );
     } catch (e) {
       if (e.code === '23505') throw new HttpError(409, 'Esse número do WhatsApp já está ligado a outra conta.');
@@ -248,7 +260,7 @@ function createApp({ db }) {
   }));
 
   // ---------- Localização ----------
-  app.post('/api/parse', requireAuth, wrap(async (req, res) => {
+  app.post('/api/parse', requireAuth, requireActive, wrap(async (req, res) => {
     res.json(await resolveLocation(req.body.input));
   }));
 
@@ -271,7 +283,7 @@ function createApp({ db }) {
     res.status(201).json((await D.listDrivers(db, req.org.id)).find((x) => x.id === d.id));
   }));
 
-  app.put('/api/drivers/:id', requireAuth, wrap(async (req, res) => {
+  app.put('/api/drivers/:id', requireAuth, requireActive, wrap(async (req, res) => {
     const d = await ownDriver(db, req.org.id, req.params.id).catch(() => null);
     if (!d) throw new HttpError(404, 'Entregador não encontrado.');
     const b = req.body;
@@ -401,7 +413,7 @@ function createApp({ db }) {
 
   // fila de clientes já cadastrados: cria uma entrega para cada um, de uma vez, no local salvo de cada cliente.
   // items: [{ customer_id, quantity }] (quantity = entregas para o mesmo cliente, padrão 1); customer_ids ainda é aceito.
-  app.post('/api/deliveries/customers', requireAuth, wrap(async (req, res) => {
+  app.post('/api/deliveries/customers', requireAuth, requireActive, wrap(async (req, res) => {
     const date = dateOf(req, req.body.date);
     const driver = await ownDriver(db, req.org.id, req.body.driver_id);
     const raw = Array.isArray(req.body.items) ? req.body.items
@@ -448,7 +460,7 @@ function createApp({ db }) {
     res.json({ changed });
   }));
 
-  app.put('/api/deliveries/:id', requireAuth, wrap(async (req, res) => {
+  app.put('/api/deliveries/:id', requireAuth, requireActiveToEdit, wrap(async (req, res) => {
     const b = req.body;
     const out = await db.tx(async (q) => {
       const d = await q.one('SELECT * FROM deliveries WHERE id = $1 AND org_id = $2 FOR UPDATE', [Number(req.params.id) || 0, req.org.id]);
@@ -496,7 +508,7 @@ function createApp({ db }) {
   }));
 
   // gera (ou devolve) o link único para o cliente marcar o local e acompanhar a entrega
-  app.post('/api/deliveries/:id/link', requireAuth, wrap(async (req, res) => {
+  app.post('/api/deliveries/:id/link', requireAuth, requireActive, wrap(async (req, res) => {
     const d = await db.one('SELECT id, public_token FROM deliveries WHERE id = $1 AND org_id = $2', [Number(req.params.id) || 0, req.org.id]);
     if (!d) throw new HttpError(404, 'Entrega não encontrada.');
     let token = d.public_token;
@@ -605,7 +617,7 @@ function createApp({ db }) {
     res.json({ from, to, ...(await farFromPin(db, req.org.id, from, to)) });
   }));
 
-  app.post('/api/deliveries/:id/pin-review', requireAuth, wrap(async (req, res) => {
+  app.post('/api/deliveries/:id/pin-review', requireAuth, requireActive, wrap(async (req, res) => {
     try {
       res.json(await reviewPin(db, req.org, req.user.id, Number(req.params.id) || 0, req.body || {}));
     } catch (e) {
@@ -629,8 +641,10 @@ function createApp({ db }) {
     if (!r) throw new HttpError(404, 'Rota não encontrada.');
     const stops = await db.many(
       `SELECT d.id, c.name AS customer_name, c.phone, d.address, d.notes, d.reference, d.lat, d.lng, d.status, d.quantity,
-              cs.seq AS stop_order, cs.eta AS eta_at
+              cs.seq AS stop_order, cs.eta AS eta_at, rs.park_lat, rs.park_lng
        FROM current_stops cs JOIN deliveries d ON d.id = cs.delivery_id JOIN customers c ON c.id = d.customer_id
+       JOIN routes r ON r.id = cs.route_id
+       JOIN route_stops rs ON rs.plan_id = r.current_plan_id AND rs.delivery_id = cs.delivery_id
        WHERE cs.route_id = $1 ORDER BY cs.seq NULLS LAST, d.completed_at, d.id`,
       [r.id],
     );

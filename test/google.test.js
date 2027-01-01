@@ -44,12 +44,26 @@ test('monta o pedido com uma parada por entrega e o entregador saindo da posiç�
   assert.strictEqual(req.model.shipments.length, 3);
   assert.deepStrictEqual(req.model.shipments[0].deliveries[0], {
     arrivalLocation: { latitude: -23.56, longitude: -46.64 }, duration: '120s',
+    // preferência por atender antes quem está perto: 60/h dividido pelas 3 paradas
+    timeWindows: [{ softEndTime: req.model.globalStartTime, costPerHourAfterSoftEndTime: 20 }],
   });
+  const off = google.buildRequest({ start, stops, returnToStart: true, serviceSeconds: 120, nearFirstWeight: 0 });
+  assert.strictEqual(off.model.shipments[0].deliveries[0].timeWindows, undefined);
   assert.strictEqual(req.model.vehicles.length, 1);
   assert.deepStrictEqual(req.model.vehicles[0].startLocation, { latitude: -23.55, longitude: -46.63 });
   assert.deepStrictEqual(req.model.vehicles[0].endLocation, req.model.vehicles[0].startLocation);
   const noReturn = google.buildRequest({ start, stops, returnToStart: false, serviceSeconds: 120 });
   assert.strictEqual(noReturn.model.vehicles[0].endLocation, undefined);
+});
+
+test('atravessar a pé: o outro lado da pista vai como alternativa e volta como ponto de parada', () => {
+  const other = { lat: -23.5601, lng: -46.64 };
+  const crossings = { points: [start, ...stops, other], access: [[{ index: 0, walk: 0 }], [{ index: 1, walk: 0 }, { index: 4, walk: 50 }], [{ index: 2, walk: 0 }], [{ index: 3, walk: 0 }]] };
+  const req = google.buildRequest({ start, stops, crossings, returnToStart: false, serviceSeconds: 120 });
+  assert.deepStrictEqual(req.model.shipments.map((s) => s.deliveries.length), [2, 1, 1]);
+  assert.strictEqual(req.model.shipments[0].deliveries[1].duration, '170s');
+  const r = google.parseResponse({ routes: [{ visits: [{ shipmentIndex: 1 }, { visitRequestIndex: 1 }, { shipmentIndex: 2 }] }] }, { start, stops, crossings });
+  assert.deepStrictEqual(r.parking, [null, other, null]);
 });
 
 test('lê a resposta: ordem, chegadas, distância e traçado', () => {

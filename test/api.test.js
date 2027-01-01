@@ -8,6 +8,7 @@ const assert = require('node:assert');
 const crypto = require('node:crypto');
 const { createApp } = require('../src/server');
 const { createTestDb } = require('./helpers');
+const { fakeOsrm, point } = require('./fake-osrm');
 const D = require('../src/domain');
 
 let db;
@@ -437,6 +438,49 @@ test('eventos registram o histórico sem dados pessoais', async () => {
   for (const pii of ['Rita', 'Maria', '11977776666', 'Portão']) assert.ok(!all.includes(pii), `evento com dado pessoal: ${pii}`);
 });
 
+test('atravessar a pé: configuração da empresa chega à rota e ao link do entregador', async () => {
+  const date = '2026-11-28';
+  const mine = cookie;
+  cookie = '';
+  const osrm = await fakeOsrm();
+  process.env.OSRM_URL = osrm.url;
+  try {
+    await call('/api/auth/register', { method: 'POST', body: { org_name: 'Avenida', user_name: 'Rui', email: 'rui@avenida.com', password: '12345678' } });
+    assert.strictEqual((await call('/api/me')).data.cross_on_foot, false, 'desligada por padrão');
+    const driver = (await call('/api/drivers', { method: 'POST', body: { name: 'Davi' } })).data;
+    const s = point(5, 'A');
+    await call(`/api/drivers/${driver.id}`, { method: 'PUT', body: { start_lat: s.lat, start_lng: s.lng } });
+    const org = (await db.one("SELECT id FROM organizations WHERE name = 'Avenida'")).id;
+    for (const x of [300, 1100, 1900]) {
+      const c = await db.one('INSERT INTO customers (org_id, name) VALUES ($1, $2) RETURNING id', [org, `C${x}`]);
+      const p = point(x, 'B');
+      await db.query('INSERT INTO deliveries (org_id, customer_id, driver_id, date, lat, lng, source) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [org, c.id, driver.id, date, p.lat, p.lng, 'manual']);
+    }
+    const plan = async () => {
+      const r = await call('/api/routes/plan', { method: 'POST', body: { date, driver_ids: [driver.id] } });
+      assert.ok(r.data.results?.[0].ok, JSON.stringify(r.data));
+      return (await call(`/api/driver/${r.data.routes[0].token}`, anon)).data;
+    };
+    let route = await plan();
+    assert.deepStrictEqual(route.stops.map((x) => x.customer_name), ['C1900', 'C1100', 'C300']);
+    assert.ok(route.stops.every((x) => x.park_lat === null));
+
+    const set = await call('/api/settings', { method: 'PUT', body: { cross_on_foot: true } });
+    assert.strictEqual(set.data.cross_on_foot, true);
+    route = await plan();
+    assert.deepStrictEqual(route.stops.map((x) => x.customer_name), ['C300', 'C1100', 'C1900']);
+    for (const x of route.stops) {
+      assert.ok(Math.abs(x.park_lat) < 1e-6, 'para na pista de cá');
+      assert.ok(x.lat > 1e-4, 'o pino continua no endereço do cliente');
+    }
+  } finally {
+    delete process.env.OSRM_URL;
+    osrm.close();
+    cookie = mine;
+  }
+});
+
 test('LGPD: apagar dados de um cliente', async () => {
   const rita = (await call('/api/customers?q=Rita')).data[0];
   assert.ok(rita);
@@ -458,12 +502,18 @@ test('LGPD: retenção apaga dados pessoais antigos e sessões vencidas', async 
     [org.id, c.id],
   );
   await db.query(`INSERT INTO sessions (token_hash, user_id, expires_at) SELECT 'velha', id, now() - interval '1 day' FROM users LIMIT 1`);
+  // data relativa a hoje: com data fixa, o teste vencia junto com o prazo de retenção
+  const recent = await db.one(
+    `INSERT INTO deliveries (org_id, date, customer_id, lat, lng, source)
+     SELECT $1, current_date - 5, id, -23.5, -46.6, 'manual' FROM customers WHERE org_id = $1 AND name IS NOT NULL AND id <> $2 LIMIT 1 RETURNING id`,
+    [org.id, c.id],
+  );
   const out = await D.purgeExpired(db);
   assert.ok(out.deliveries >= 1 && out.customers >= 1 && out.sessions >= 1, JSON.stringify(out));
   const d = await db.one('SELECT lat, address, notes, status FROM deliveries WHERE id = $1', [old.id]);
   assert.deepStrictEqual([d.lat, d.address, d.notes, d.status], [null, null, null, 'entregue']);
   assert.strictEqual((await db.one('SELECT name FROM customers WHERE id = $1', [c.id])).name, null);
-  assert.ok((await deliveries()).some((x) => x.lat != null), 'dados recentes continuam');
+  assert.strictEqual((await db.one('SELECT lat FROM deliveries WHERE id = $1', [recent.id])).lat, -23.5, 'dados recentes continuam');
   await db.query('UPDATE organizations SET retention_days = 365 WHERE id = $1', [org.id]);
 });
 

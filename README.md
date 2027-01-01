@@ -276,6 +276,8 @@ Os preços ficam em `src/billing.js` (ou em `PLAN_PRICES`).
   - com fatura vencida a troca fica bloqueada até regularizar.
   Para baixar de plano, o número de entregadores ativos precisa caber no novo limite.
 - **Cancelar**: apaga a assinatura no Asaas; o acesso continua até o fim do período pago.
+- **No admin** (botão Cobrança de cada conta): histórico de cobrança (eventos do Asaas e ajustes da administração, com quem fez) e **Conferir com o Asaas**, que lê as faturas e a assinatura da conta no Asaas e aplica o que o webhook não trouxe (`event_id` `resync:<cobrança>:<status>`, uma vez só por situação).
+- **Estorno ou chargeback** de uma mensalidade: se for o período pago mais recente, ele deixa de contar (o pago vai até a véspera do vencimento daquela fatura) e a conta fica em atraso, com a mesma carência de 7 dias de uma fatura vencida. Chargeback contestado e ganho devolve o período. Estorno de um mês antigo, já coberto pelos seguintes, e estorno da diferença de um upgrade já aplicado só ficam registrados (o segundo gera um aviso no log para revisão).
 - Uma faixa no topo do painel avisa quando o teste está acabando (3 dias), a fatura está pendente ou atrasada e quando a conta está bloqueada.
 - O CPF/CNPJ vai direto para o Asaas e **não fica no nosso banco**.
 - No painel admin: receita mensal (MRR), plano de cada conta e botões para **estender o teste** (+7 dias) ou **isentar** uma conta (parceiros, demonstração).
@@ -283,7 +285,7 @@ Os preços ficam em `src/billing.js` (ou em `PLAN_PRICES`).
 **Configurar:**
 1. Crie a conta no Asaas (comece pelo sandbox) e gere a chave de API.
 2. No `.env`: `ASAAS_API_KEY`, `ASAAS_ENV=sandbox` (ou `production`) e `ASAAS_WEBHOOK_TOKEN` (um texto secreto qualquer).
-3. No Asaas, em Integrações → Webhooks, crie um webhook para `https://SEU-DOMINIO/webhooks/asaas` com o **mesmo token** e os eventos de cobrança (`PAYMENT_RECEIVED`, `PAYMENT_CONFIRMED`, `PAYMENT_OVERDUE`) e de assinatura (`SUBSCRIPTION_DELETED`, `SUBSCRIPTION_INACTIVATED`). Eventos repetidos são ignorados (pelo `id` do evento).
+3. No Asaas, em Integrações → Webhooks, crie um webhook para `https://SEU-DOMINIO/webhooks/asaas` com o **mesmo token** e os eventos de cobrança (`PAYMENT_RECEIVED`, `PAYMENT_CONFIRMED`, `PAYMENT_OVERDUE`, `PAYMENT_REFUNDED`, `PAYMENT_CHARGEBACK_REQUESTED`, `PAYMENT_CHARGEBACK_DISPUTE`, `PAYMENT_AWAITING_CHARGEBACK_REVERSAL`) e de assinatura (`SUBSCRIPTION_DELETED`, `SUBSCRIPTION_INACTIVATED`). Eventos repetidos são ignorados (pelo `id` do evento).
 
 Sem `ASAAS_API_KEY` a cobrança fica **desligada**: nada é bloqueado (bom para rodar localmente ou numa instalação própria). Para testar localmente sem o Asaas, há um Asaas de mentira:
 
@@ -338,6 +340,7 @@ src/
   billing.js           planos, teste grátis, limites e assinatura pelo Asaas (+ webhook)
   routing/matrix.js    matriz de tempos/distâncias (OSRM ou estimativa)
   routing/heuristic.js otimizador embutido da ordem das paradas (inserção + 2-opt/or-opt)
+  routing/crossing.js  pista dupla: parar de um lado e atravessar a pé (opcional)
   routing/optimizer.js escolhe VROOM ou embutido, calcula horários
 public/                painel do operador, relatórios, página do entregador e do destinatário (Leaflet)
 test/                  testes (node --test)

@@ -50,6 +50,7 @@ function createFakeAsaas({ key = 'teste' } = {}) {
           return send(200, s);
         }
         if (req.method === 'DELETE') { s.deleted = true; s.status = 'INACTIVE'; return send(200, { deleted: true, id: s.id }); }
+        if (req.method === 'GET') return send(200, s);
       }
       if (req.method === 'POST' && path === '/payments') {
         if (!customers.has(body.customer)) return send(400, { errors: [{ description: 'Cliente inexistente.' }] });

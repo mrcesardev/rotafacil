@@ -98,19 +98,38 @@ function decodePolyline(str) {
   return coords;
 }
 
-function buildRequest({ start, stops, returnToStart, serviceSeconds }) {
+// início do modelo (padrão da API); os horários devolvidos são relativos a ele
+const MODEL_START = '1970-01-01T00:00:00Z';
+const COST_PER_HOUR = 60;
+
+/** Onde o entregador pode parar para a entrega i: o local e, se puder atravessar a pé, o outro lado da pista. */
+function accessPoints(stops, crossings, i) {
+  if (!crossings) return [{ point: stops[i], walk: 0 }];
+  return crossings.access[i + 1].map(({ index, walk }) => ({ point: crossings.points[index], walk }));
+}
+
+function buildRequest({ start, stops, crossings = null, returnToStart, serviceSeconds, nearFirstWeight = 1 }) {
+  // Cada hora até chegar a uma parada também custa: assim o entregador atende
+  // primeiro quem está perto, em vez de ir ao mais distante e voltar entregando.
+  const waiting = nearFirstWeight > 0
+    ? { timeWindows: [{ softEndTime: MODEL_START, costPerHourAfterSoftEndTime: (COST_PER_HOUR * nearFirstWeight) / stops.length }] }
+    : {};
   return {
     model: {
-      shipments: stops.map((s) => ({
+      globalStartTime: MODEL_START,
+      shipments: stops.map((s, i) => ({
         label: String(s.id),
-        deliveries: [{ arrivalLocation: toLatLng(s), duration: `${Math.round(serviceSeconds)}s` }],
+        // alternativas: o Google escolhe uma
+        deliveries: accessPoints(stops, crossings, i).map(({ point, walk }) => ({
+          arrivalLocation: toLatLng(point), duration: `${Math.round(serviceSeconds + walk)}s`, ...waiting,
+        })),
       })),
       vehicles: [{
         label: 'entregador',
         travelMode: 'DRIVING',
         startLocation: toLatLng(start),
         ...(returnToStart ? { endLocation: toLatLng(start) } : {}),
-        costPerHour: 60, // minimiza o tempo total
+        costPerHour: COST_PER_HOUR, // minimiza o tempo total
         costPerKilometer: 1, // e desempata pela distância
       }],
     },
@@ -120,7 +139,7 @@ function buildRequest({ start, stops, returnToStart, serviceSeconds }) {
 }
 
 /** Converte a resposta do optimizeTours no formato do planRoute. */
-function parseResponse(body, { start, stops, returnToStart }) {
+function parseResponse(body, { start, stops, crossings = null, returnToStart }) {
   const route = body.routes?.[0];
   const visits = route?.visits || [];
   const skipped = body.skippedShipments || [];
@@ -129,6 +148,8 @@ function parseResponse(body, { start, stops, returnToStart }) {
   }
   const t0 = toSec(route.vehicleStartTime);
   const order = visits.map((v) => v.shipmentIndex || 0); // índice 0 vem omitido no JSON
+  const parking = visits.map((v, k) => (v.visitRequestIndex
+    ? accessPoints(stops, crossings, order[k])[v.visitRequestIndex].point : null));
   const metrics = route.metrics || {};
   const transitions = route.transitions || [];
   const distance = metrics.travelDistanceMeters
@@ -139,10 +160,11 @@ function parseResponse(body, { start, stops, returnToStart }) {
     ? { type: 'LineString', coordinates: decodePolyline(points) }
     : {
       type: 'LineString',
-      coordinates: [start, ...order.map((i) => stops[i]), ...(returnToStart ? [start] : [])].map((p) => [p.lng, p.lat]),
+      coordinates: [start, ...order.map((i, k) => parking[k] || stops[i]), ...(returnToStart ? [start] : [])].map((p) => [p.lng, p.lat]),
     };
   return {
     stopIds: order.map((i) => stops[i].id),
+    parking,
     arrivals: visits.map((v) => Math.round(toSec(v.startTime) - t0)),
     distance_m: Math.round(distance || 0),
     duration_s: Math.round(end ?? seconds(metrics.totalDuration)),
@@ -150,7 +172,7 @@ function parseResponse(body, { start, stops, returnToStart }) {
   };
 }
 
-async function optimizeRoute({ start, stops, returnToStart = false, serviceSeconds = 180 }, { fetchImpl = fetch } = {}) {
+async function optimizeRoute({ start, stops, crossings = null, returnToStart = false, serviceSeconds = 180, nearFirstWeight = 1 }, { fetchImpl = fetch } = {}) {
   const c = credentials();
   const tk = await accessToken({ fetchImpl });
   const res = await fetchImpl(`${API}/projects/${encodeURIComponent(c.project_id)}:optimizeTours`, {
@@ -160,12 +182,12 @@ async function optimizeRoute({ start, stops, returnToStart = false, serviceSecon
       'Content-Type': 'application/json',
       'X-Goog-User-Project': c.project_id,
     },
-    body: JSON.stringify(buildRequest({ start, stops, returnToStart, serviceSeconds })),
+    body: JSON.stringify(buildRequest({ start, stops, crossings, returnToStart, serviceSeconds, nearFirstWeight })),
     signal: AbortSignal.timeout(60000),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`Google respondeu ${res.status}: ${body.error?.message || ''}`.trim());
-  return parseResponse(body, { start, stops, returnToStart });
+  return parseResponse(body, { start, stops, crossings, returnToStart });
 }
 
 /**

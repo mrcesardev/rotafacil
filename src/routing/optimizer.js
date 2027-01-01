@@ -2,6 +2,13 @@
 const { buildMatrix } = require('./matrix');
 const heuristic = require('./heuristic');
 const google = require('./google');
+const { findCrossings, bestDurations, chooseSides } = require('./crossing');
+
+// peso de atender antes quem está perto (0 = só o menor tempo total)
+function nearFirstWeight() {
+  const w = Number(process.env.NEAR_FIRST_WEIGHT || 1);
+  return Number.isFinite(w) && w >= 0 ? w : 1;
+}
 
 /**
  * Otimiza a ordem das paradas de UM entregador, saindo de onde ele está.
@@ -12,10 +19,13 @@ const google = require('./google');
  * @param {{id:number,lat:number,lng:number}[]} p.stops
  * @param {boolean} p.returnToStart  volta ao ponto de partida no fim
  * @param {number} p.serviceSeconds  tempo parado em cada entrega
+ * @param {boolean} p.crossOnFoot  em pista dupla, pode parar de um lado e atravessar a pé (precisa do OSRM)
  * @param {object} [p.db]  banco, para controlar a cota mensal do Google
  */
-async function planRoute({ start, stops, returnToStart = false, serviceSeconds = 180, db = null }) {
+async function planRoute({ start, stops, returnToStart = false, serviceSeconds = 180, crossOnFoot = false, db = null }) {
   if (!stops.length) throw new Error('Nenhuma entrega pendente com localização para este entregador.');
+
+  const crossings = crossOnFoot ? await findCrossings({ start, stops }) : null;
 
   // 1º Google Route Optimization (se configurado e dentro da cota do mês)
   if (google.isEnabled()) {
@@ -25,7 +35,9 @@ async function planRoute({ start, stops, returnToStart = false, serviceSeconds =
       if (!reserved) {
         console.warn('[optimizer] cota mensal do Google atingida; usando VROOM/otimizador embutido.');
       } else {
-        const r = await google.optimizeRoute({ start, stops, returnToStart, serviceSeconds });
+        const r = await google.optimizeRoute({
+          start, stops, crossings, returnToStart, serviceSeconds, nearFirstWeight: nearFirstWeight(),
+        });
         return { engine: 'google', matrixSource: 'google', ...r };
       }
     } catch (e) {
@@ -35,33 +47,49 @@ async function planRoute({ start, stops, returnToStart = false, serviceSeconds =
     }
   }
 
-  const matrix = await buildMatrix([start, ...stops]);
+  const weight = nearFirstWeight();
   const n = stops.length;
+  const matrix = crossings ? crossings.matrix : await buildMatrix([start, ...stops]);
 
-  let seq = null;
   let engine = 'embutido';
-  if (process.env.VROOM_URL) {
-    try {
-      seq = await solveWithVroom({ matrix, n, returnToStart, serviceSeconds });
-      engine = 'vroom';
-    } catch (e) {
-      console.warn(`[optimizer] VROOM indisponível (${e.message}); usando otimizador embutido.`);
+  const bestOrder = async (durations) => {
+    let seq = null;
+    if (process.env.VROOM_URL) {
+      try {
+        seq = await solveWithVroom({ durations, n, returnToStart, serviceSeconds });
+        engine = 'vroom';
+      } catch (e) {
+        console.warn(`[optimizer] VROOM indisponível (${e.message}); usando otimizador embutido.`);
+      }
     }
-  }
-  if (!seq) {
-    seq = heuristic.solve({ durations: matrix.durations, nJobs: n, returnToDepot: returnToStart }).order;
+    if (!seq) seq = heuristic.solve({ durations, nJobs: n, returnToDepot: returnToStart }).order;
+    // VROOM e embutido só minimizam o tempo total; aqui entra a preferência por quem está perto
+    return heuristic.nearFirst({ durations, order: seq, returnToDepot: returnToStart, weight });
+  };
+
+  // sides[k] = onde parar na k-ésima entrega: índice na matriz e tempo de atravessar
+  let seq = await bestOrder(matrix.durations.slice(0, n + 1).map((row) => row.slice(0, n + 1)));
+  let sides = seq.map((index) => ({ index, walk: 0 }));
+  if (crossings) {
+    let best = null;
+    for (const order of [seq, await bestOrder(bestDurations(crossings))]) {
+      const r = chooseSides({ ...crossings, order, returnToDepot: returnToStart, weight });
+      if (!best || r.cost < best.cost) best = { ...r, order };
+    }
+    seq = best.order;
+    sides = best.chosen;
   }
 
   let dist = 0;
   let dur = 0;
   let prev = 0;
   const arrivals = [];
-  for (const idx of seq) {
-    dist += matrix.distances[prev][idx];
-    dur += matrix.durations[prev][idx];
-    arrivals.push(dur);
-    dur += serviceSeconds;
-    prev = idx;
+  for (const { index, walk } of sides) {
+    dist += matrix.distances[prev][index];
+    dur += matrix.durations[prev][index];
+    arrivals.push(dur + Math.round(walk / 2));
+    dur += walk + serviceSeconds;
+    prev = index;
   }
   if (returnToStart) {
     dist += matrix.distances[prev][0];
@@ -71,17 +99,18 @@ async function planRoute({ start, stops, returnToStart = false, serviceSeconds =
     engine,
     matrixSource: matrix.source,
     stopIds: seq.map((idx) => stops[idx - 1].id),
+    parking: sides.map(({ index }) => (index > n ? crossings.points[index] : null)),
     arrivals,
     distance_m: dist,
     duration_s: dur,
   };
 }
 
-async function solveWithVroom({ matrix, n, returnToStart, serviceSeconds }) {
+async function solveWithVroom({ durations, n, returnToStart, serviceSeconds }) {
   const body = {
     vehicles: [{ id: 0, profile: 'car', start_index: 0, ...(returnToStart ? { end_index: 0 } : {}) }],
     jobs: Array.from({ length: n }, (_, i) => ({ id: i + 1, location_index: i + 1, service: serviceSeconds })),
-    matrices: { car: { durations: matrix.durations, distances: matrix.distances } },
+    matrices: { car: { durations } },
   };
   const res = await fetch(process.env.VROOM_URL.replace(/\/$/, ''), {
     method: 'POST',
