@@ -15,10 +15,25 @@ A `1.0.0` marca o lançamento com cobrança real.
 ## [Não lançado]
 
 ### Adicionado
+- Cobrança no painel admin: botão **Cobrança** em cada conta mostra plano, situação da assinatura, pago até, upgrade
+  pendente, ids do Asaas e o histórico (eventos do Asaas e ajustes da administração).
+  - **Conferir com o Asaas**: lê as faturas e a assinatura no Asaas e aplica o que o webhook não trouxe (pagamento,
+    atraso, estorno, chargeback, assinatura apagada). Cada situação entra uma vez só; cada conferência fica registrada.
+  - Isentar, tirar a isenção e estender o teste ficam no histórico com o e-mail de quem fez.
 - Configuração "Em pista dupla, pode parar de um lado e atravessar a pé" (desligada por padrão; precisa do OSRM).
   A rota escolhe de que lado parar em cada entrega, e o link do entregador navega até esse lado e avisa para atravessar.
 
 ### Corrigido
+- Conta bloqueada (teste acabou, sem assinatura em dia) ainda conseguia operar por alguns caminhos. Agora também ficam
+  bloqueados: lançar pela fila de clientes, localizar endereço, editar entregador, editar entrega (menos status e
+  observação), gerar o link do cliente, revisar pino e criar entregas pelo WhatsApp.
+- Continua liberado o que fecha o que já está na rua (status da entrega, links do entregador e do cliente), a limpeza
+  (excluir entrega, arquivar entregador, excluir cliente) e a própria cobrança.
+- Novo teste percorre todas as rotas de escrita com a conta bloqueada: rota nova sem bloqueio faz o teste falhar.
+- Estorno ou chargeback de mensalidade não tirava o acesso: o período continuava pago. Agora o período estornado deixa
+  de contar e a conta fica em atraso (carência de 7 dias a partir do novo fim do pago). Chargeback contestado e ganho
+  devolve o período. Novos eventos no webhook do Asaas: `PAYMENT_REFUNDED`, `PAYMENT_CHARGEBACK_REQUESTED`,
+  `PAYMENT_CHARGEBACK_DISPUTE` e `PAYMENT_AWAITING_CHARGEBACK_REVERSAL`.
 - A rota não começa mais pelo ponto mais distante quando dá praticamente no mesmo começar por quem está perto.
   Vale para Google, VROOM e otimizador embutido; ajuste com `NEAR_FIRST_WEIGHT` (padrão 1; 0 desliga).
 

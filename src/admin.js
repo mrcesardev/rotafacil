@@ -257,13 +257,50 @@ function register(app, db, { wrap, requireAuth }) {
     const id = Number(req.params.id) || 0;
     const b = req.body || {};
     const days = Number(b.extend_trial_days);
+    const actor = req.user.email;
+    if (!(await db.one('SELECT id FROM organizations WHERE id = $1', [id]))) return res.status(404).json({ error: 'Conta não encontrada.' });
     if (Number.isInteger(days) && days >= 1 && days <= 90) {
-      await db.query(`UPDATE organizations SET trial_ends_at = GREATEST(trial_ends_at, now()) + make_interval(days => $2) WHERE id = $1`, [id, days]);
+      const r = await db.one(
+        `UPDATE organizations SET trial_ends_at = GREATEST(trial_ends_at, now()) + make_interval(days => $2) WHERE id = $1 RETURNING trial_ends_at`,
+        [id, days],
+      );
+      await billing.logBillingAction(db, id, 'ADMIN_TRIAL_EXTENDED', { actor, detail: { days, trial_ends_at: r.trial_ends_at } });
     }
-    if (typeof b.exempt === 'boolean') await db.query('UPDATE organizations SET billing_exempt = $2 WHERE id = $1', [id, b.exempt]);
+    if (typeof b.exempt === 'boolean') {
+      await db.query('UPDATE organizations SET billing_exempt = $2 WHERE id = $1', [id, b.exempt]);
+      await billing.logBillingAction(db, id, 'ADMIN_EXEMPT', { actor, detail: { exempt: b.exempt } });
+    }
     const org = await db.one('SELECT * FROM organizations WHERE id = $1', [id]);
-    if (!org) return res.status(404).json({ error: 'Conta não encontrada.' });
     res.json(billing.billingState(org));
+  }));
+
+  // cobrança de uma conta: situação, dados do Asaas e histórico (eventos do Asaas + ajustes da administração)
+  app.get('/api/admin/accounts/:id/billing', requireAuth, requireAdmin, wrap(async (req, res) => {
+    const org = await db.one('SELECT * FROM organizations WHERE id = $1', [Number(req.params.id) || 0]);
+    if (!org) return res.status(404).json({ error: 'Conta não encontrada.' });
+    const events = await db.many(
+      `SELECT received_at, event, payment_id, status, value::float AS value, due_date::text AS due_date, actor_email, detail
+       FROM billing_events WHERE org_id = $1 ORDER BY received_at DESC, id DESC LIMIT 100`,
+      [org.id],
+    );
+    res.json({
+      ...billing.billingState(org),
+      exempt: org.billing_exempt, trial_ends_at: org.trial_ends_at,
+      asaas_customer_id: org.asaas_customer_id, asaas_subscription_id: org.asaas_subscription_id,
+      upgrade_plan: org.upgrade_plan, upgrade_value: org.upgrade_value == null ? null : Number(org.upgrade_value),
+      can_resync: !!org.asaas_customer_id && billing.configured(),
+      events,
+    });
+  }));
+
+  // confere a conta com o Asaas e aplica o que o webhook não trouxe
+  app.post('/api/admin/accounts/:id/billing/resync', requireAuth, requireAdmin, wrap(async (req, res) => {
+    try {
+      res.json(await billing.reconcileOrg(db, Number(req.params.id) || 0, { actor: req.user.email }));
+    } catch (e) {
+      if (e instanceof billing.BillingError) return res.status(e.status).json({ error: e.message });
+      throw e;
+    }
   }));
 
   app.get('/api/admin/accounts/:id/users', requireAuth, requireAdmin, wrap(async (req, res) => {

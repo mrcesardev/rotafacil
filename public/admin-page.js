@@ -131,11 +131,14 @@ function renderAccounts() {
       <td data-label="Entregadores" class="num">${a.drivers_active}</td>
       <td data-label="Entregas (30d / total)" class="num">${nf.format(a.deliveries_30d)} <span class="muted">/ ${nf.format(a.deliveries_total)}</span></td>
       <td data-label="Última atividade" title="${when(a.last_activity)}">${ago(a.last_activity)}</td>
-      <td class="acc-acts"><button type="button" class="small ghost" data-acc="${a.id}" data-extend="7" title="Estender o teste grátis em 7 dias">+7 dias</button>
+      <td class="acc-acts"><button type="button" class="small ghost" data-bill="${a.id}" aria-expanded="${openBilling.has(a.id)}"
+          title="Situação, histórico e conferência com o Asaas">Cobrança ${openBilling.has(a.id) ? '▴' : '▾'}</button>
+        <button type="button" class="small ghost" data-acc="${a.id}" data-extend="7" title="Estender o teste grátis em 7 dias">+7 dias</button>
         <button type="button" class="small ghost" data-acc="${a.id}" data-exempt="${!a.billing.exempt}">${a.billing.exempt ? 'Cobrar' : 'Isentar'}</button></td>
-    </tr>${openUsers.has(a.id) ? `<tr class="acc-users"><td colspan="9" id="accUsers${a.id}"><span class="muted">Carregando usuários…</span></td></tr>` : ''}`;
+    </tr>${openUsers.has(a.id) ? `<tr class="acc-users"><td colspan="9" id="accUsers${a.id}"><span class="muted">Carregando usuários…</span></td></tr>` : ''}${openBilling.has(a.id) ? `<tr class="acc-users"><td colspan="9" id="accBill${a.id}"><span class="muted">Carregando cobrança…</span></td></tr>` : ''}`;
   }).join('') : `<tr><td colspan="9"><div class="empty-state">${icon('users')}<div>Nenhuma conta encontrada.</div></div></td></tr>`;
   list.filter((a) => openUsers.has(a.id)).forEach((a) => loadUsers(a));
+  list.filter((a) => openBilling.has(a.id)).forEach((a) => loadBilling(a));
 }
 
 /* usuários de uma conta: baixar backup e excluir */
@@ -184,6 +187,67 @@ async function deleteUser(btn) {
   } catch (err) { btn.disabled = false; toast(err.message, 'error'); }
 }
 
+/* cobrança de uma conta: situação, histórico e conferência com o Asaas */
+const openBilling = new Set();
+const PLAN_NAME = { basico: 'Básico', pro: 'Pro', empresa: 'Empresa' };
+const SUB_STATUS = { none: 'sem assinatura', pending: 'aguardando 1º pagamento', active: 'em dia', overdue: 'com fatura vencida', canceled: 'cancelada' };
+const EVENT = {
+  PAYMENT_RECEIVED: ['ok', 'Pagamento recebido'], PAYMENT_CONFIRMED: ['ok', 'Pagamento confirmado'],
+  PAYMENT_AWAITING_CHARGEBACK_REVERSAL: ['ok', 'Chargeback revertido'],
+  PAYMENT_OVERDUE: ['wait', 'Fatura vencida'], PAYMENT_CHARGEBACK_DISPUTE: ['wait', 'Chargeback em disputa'],
+  PAYMENT_REFUNDED: ['bad', 'Estorno'], PAYMENT_CHARGEBACK_REQUESTED: ['bad', 'Chargeback'],
+  SUBSCRIPTION_DELETED: ['bad', 'Assinatura apagada'], SUBSCRIPTION_INACTIVATED: ['bad', 'Assinatura inativada'],
+  PAYMENT_CREATED: ['', 'Fatura criada'], PAYMENT_UPDATED: ['', 'Fatura alterada'], PAYMENT_DELETED: ['', 'Fatura removida'],
+  ADMIN_EXEMPT: ['info', 'Isenção (admin)'], ADMIN_TRIAL_EXTENDED: ['info', 'Teste estendido (admin)'], RESYNC: ['info', 'Conferência com o Asaas'],
+};
+const brl = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
+function eventDetail(e) {
+  const d = e.detail || {};
+  if (e.event === 'ADMIN_EXEMPT') return d.exempt ? 'Conta isenta de cobrança' : 'Isenção removida';
+  if (e.event === 'ADMIN_TRIAL_EXTENDED') return `+${plural(d.days, 'dia', 'dias')}, teste até ${when(d.trial_ends_at).slice(0, 8)}`;
+  if (e.event === 'RESYNC') {
+    return `${plural(d.checked, 'cobrança conferida', 'cobranças conferidas')}, ${d.applied ? `${plural(d.applied, 'situação aplicada', 'situações aplicadas')}` : 'nada faltava'}`
+      + (d.changed ? ` · situação: ${BILL[d.before]?.[1] || d.before} → ${BILL[d.after]?.[1] || d.after}` : '');
+  }
+  return [e.value != null ? brl(e.value) : '', e.due_date ? `vence ${brDate(e.due_date)}` : '', e.payment_id || ''].filter(Boolean).join(' · ');
+}
+async function loadBilling(acc) {
+  const cell = $(`accBill${acc.id}`);
+  if (!cell) return;
+  try {
+    const b = await api(`/api/admin/accounts/${acc.id}/billing`);
+    const plan = b.plan ? `${PLAN_NAME[b.plan]}${b.next_plan ? ` (muda para ${PLAN_NAME[b.next_plan]} em ${brDate(b.next_plan_from)})` : ''}` : 'nenhum';
+    const facts = [
+      ['Plano', plan],
+      ['Assinatura', SUB_STATUS[b.subscription_status] || b.subscription_status],
+      ['Pago até', b.paid_until ? brDate(b.paid_until) : '—'],
+      ['Teste até', when(b.trial_ends_at).slice(0, 8)],
+      ...(b.upgrade_plan ? [['Upgrade pendente', `${PLAN_NAME[b.upgrade_plan]}, ${brl(b.upgrade_value)}`]] : []),
+      ['Asaas', b.asaas_customer_id ? `${esc(b.asaas_customer_id)}${b.asaas_subscription_id ? ` · ${esc(b.asaas_subscription_id)}` : ''}` : 'nunca assinou'],
+    ];
+    cell.innerHTML = `<div class="acc-bill">
+      <div class="acc-bill-head"><dl class="acc-bill-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+        ${b.can_resync ? `<button type="button" class="small" data-resync="${acc.id}" title="Lê as faturas e a assinatura no Asaas e aplica o que o webhook não trouxe">${icon('refresh')} Conferir com o Asaas</button>` : ''}</div>
+      ${b.events.length ? `<table class="acc-bill-events"><thead><tr><th>Quando</th><th>Evento</th><th>Detalhe</th><th>Por</th></tr></thead><tbody>
+        ${b.events.map((e) => {
+          const [cls, label] = EVENT[e.event] || ['', e.event];
+          return `<tr><td title="${when(e.received_at)}">${when(e.received_at)}</td><td><span class="chip ${cls}">${esc(label)}</span></td>
+            <td>${esc(eventDetail(e))}</td><td class="muted">${esc(e.actor_email || 'Asaas')}</td></tr>`;
+        }).join('')}</tbody></table>` : '<p class="muted">Nenhum evento de cobrança ainda.</p>'}
+    </div>`;
+  } catch (err) { cell.innerHTML = `<span style="color:var(--danger)">${esc(err.message)}</span>`; }
+}
+async function resync(btn) {
+  btn.disabled = true;
+  try {
+    const r = await api(`/api/admin/accounts/${btn.dataset.resync}/billing/resync`, { method: 'POST' });
+    toast(r.applied.length
+      ? `${plural(r.applied.length, 'situação aplicada', 'situações aplicadas')}${r.changed ? `: ${BILL[r.before.state][1]} → ${BILL[r.after.state][1]}` : ''}.`
+      : 'Conferido: estava tudo em dia com o Asaas.', 'success');
+    await loadAccounts();
+  } catch (err) { btn.disabled = false; toast(err.message, 'error'); }
+}
+
 const BILL = {
   isento: ['ok', 'Isenta'], teste: ['info', 'Teste'], aguardando: ['info', 'Aguardando'], ativo: ['ok', 'Pagante'],
   atrasado: ['wait', 'Atrasada'], cancelado: ['wait', 'Cancelada'], bloqueado: ['bad', 'Bloqueada'],
@@ -203,6 +267,15 @@ $('accRows').addEventListener('click', async (e) => {
     renderAccounts();
     return;
   }
+  const bill = e.target.closest('[data-bill]');
+  if (bill) {
+    const id = Number(bill.dataset.bill);
+    if (openBilling.has(id)) openBilling.delete(id); else openBilling.add(id);
+    renderAccounts();
+    return;
+  }
+  const rs = e.target.closest('[data-resync]');
+  if (rs) { resync(rs); return; }
   const del = e.target.closest('[data-del-user]');
   if (del) { deleteUser(del); return; }
   const btn = e.target.closest('[data-acc]');
