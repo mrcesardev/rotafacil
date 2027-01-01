@@ -54,10 +54,11 @@ async function planDriverRoute(db, org, driver, date, { createdBy = 'operador', 
     stops: pending,
     returnToStart: org.return_to_start,
     serviceSeconds: org.service_minutes * 60,
+    crossOnFoot: org.cross_on_foot,
     db,
   });
   const byId = new Map(pending.map((s) => [s.id, s]));
-  const pts = [start, ...result.stopIds.map((id) => byId.get(id))];
+  const pts = [start, ...result.stopIds.map((id, i) => result.parking[i] || byId.get(id))];
   if (org.return_to_start) pts.push(start);
   // o Google já devolve o traçado; senão, OSRM ou linhas retas
   const geometry = result.geometry || await routeGeometry(pts);
@@ -81,10 +82,11 @@ async function planDriverRoute(db, org, driver, date, { createdBy = 'operador', 
     const seqs = [...result.stopIds.map((_, i) => i + 1), ...done.map(() => null)];
     const base = new Date(baseTime).getTime();
     const etas = [...result.arrivals.map((s) => new Date(base + s * 1000).toISOString()), ...done.map(() => null)];
+    const park = (key) => [...result.parking.map((p) => (p ? p[key] : null)), ...done.map(() => null)];
     await q.query(
-      `INSERT INTO route_stops (plan_id, delivery_id, seq, eta)
-       SELECT $1, unnest($2::bigint[]), unnest($3::int[]), unnest($4::timestamptz[])`,
-      [plan.id, ids, seqs, etas],
+      `INSERT INTO route_stops (plan_id, delivery_id, seq, eta, park_lat, park_lng)
+       SELECT $1, unnest($2::bigint[]), unnest($3::int[]), unnest($4::timestamptz[]), unnest($5::float8[]), unnest($6::float8[])`,
+      [plan.id, ids, seqs, etas, park('lat'), park('lng')],
     );
     await q.query('UPDATE routes SET current_plan_id = $1 WHERE id = $2', [plan.id, route.id]);
     await logEvent(q, {

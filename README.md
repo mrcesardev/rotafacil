@@ -340,6 +340,7 @@ src/
   billing.js           planos, teste grátis, limites e assinatura pelo Asaas (+ webhook)
   routing/matrix.js    matriz de tempos/distâncias (OSRM ou estimativa)
   routing/heuristic.js otimizador embutido da ordem das paradas (inserção + 2-opt/or-opt)
+  routing/crossing.js  pista dupla: parar de um lado e atravessar a pé (opcional)
   routing/optimizer.js escolhe VROOM ou embutido, calcula horários
 public/                painel do operador, relatórios, página do entregador e do destinatário (Leaflet)
 test/                  testes (node --test)

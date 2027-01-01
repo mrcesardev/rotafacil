@@ -46,7 +46,9 @@ async function load(fit = false) {
   bar.firstElementChild.style.width = `${pct}%`;
 
   const stopCard = (s) => {
-    const nav = navLinks(s.lat, s.lng);
+    // pista dupla: navega até o lado em que ele para, não até o retorno
+    const cross = s.park_lat != null;
+    const nav = cross ? navLinks(s.park_lat, s.park_lng) : navLinks(s.lat, s.lng);
     const pend = s.status === 'pendente';
     const isNext = s === next;
     const cls = !pend ? 'done' : isNext ? 'next' : '';
@@ -71,6 +73,7 @@ async function load(fit = false) {
         <div style="flex:1;min-width:0">
           <div class="title">${esc(s.customer_name || 'Cliente')} ${qtyChip(s.quantity)}</div>
           <div class="muted">${[s.eta ? `Previsão ≈ ${esc(s.eta)}` : '', esc(s.address || '')].filter(Boolean).join(' · ')}</div>
+          ${cross ? '<div class="ref">🚶 Pare deste lado da pista e atravesse a pé, com cuidado. A entrega é do outro lado.</div>' : ''}
           ${s.reference ? `<div class="ref">📝 ${esc(s.reference)}</div>` : ''}
           ${s.notes ? `<div class="muted" style="margin-top:.25rem"><i>${esc(s.notes)}</i></div>` : ''}
         </div>
