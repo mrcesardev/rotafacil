@@ -14,6 +14,8 @@ A `1.0.0` marca o lançamento com cobrança real.
 
 ## [Não lançado]
 
+## [0.12.0] - 2027-01-02
+
 ### Adicionado
 - Editar cliente na tela Clientes: nome, WhatsApp, local no mapa e referência. O local novo vale para as próximas entregas.
 - Página pública de cadastro de clientes de cada empresa, em `/<slug>/cadastro`: nome, WhatsApp, localização e aceite (LGPD).
@@ -106,7 +108,8 @@ Primeira versão numerada. Reúne tudo o que foi feito até aqui.
 - Script de instalação da VPS e script de demonstração (`npm run demo`).
 - Limpeza automática de dados vencidos (LGPD).
 
-[Não lançado]: https://github.com/mrcesardev/rotafacil/compare/v0.11.0...HEAD
+[Não lançado]: https://github.com/mrcesardev/rotafacil/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/mrcesardev/rotafacil/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/mrcesardev/rotafacil/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/mrcesardev/rotafacil/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mrcesardev/rotafacil/releases/tag/v0.9.0
