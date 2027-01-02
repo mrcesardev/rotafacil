@@ -438,6 +438,40 @@ test('eventos registram o histórico sem dados pessoais', async () => {
   for (const pii of ['Rita', 'Maria', '11977776666', 'Portão']) assert.ok(!all.includes(pii), `evento com dado pessoal: ${pii}`);
 });
 
+test('editar cliente: nome, telefone, local e referência, sem mexer nas entregas lançadas', async () => {
+  const date = '2026-12-20';
+  const add = async (customer_name, phone) => (await call('/api/deliveries', { method: 'POST', body: { date, customer_name, phone, lat: -23.5, lng: -46.6 } })).data.delivery;
+  const a = await add('Edita Um', '11955550001');
+  await add('Edita Dois', '11955550002');
+  const put = (body, o = {}) => call(`/api/customers/${a.customer_id}`, { method: 'PUT', body, ...o });
+  const get = async () => (await call('/api/customers?q=Editad')).data.find((c) => c.id === a.customer_id);
+
+  assert.strictEqual((await put({ name: 'Editada', phone: '(11) 95555-0009', lat: -23.7, lng: -46.8, reference: 'casa verde' })).status, 200);
+  let c = await get();
+  assert.deepStrictEqual([c.name, c.phone, c.lat, c.lng, c.reference, c.verified_by], ['Editada', '(11) 95555-0009', -23.7, -46.8, 'casa verde', 'operador']);
+  const d = (await deliveries(date)).find((x) => x.id === a.id);
+  assert.deepStrictEqual([d.customer_name, d.lat, d.lng], ['Editada', -23.5, -46.6], 'nome acompanha; pino da entrega lançada não muda');
+  assert.strictEqual((await call('/api/deliveries/customers', { method: 'POST', body: { date, customer_ids: [a.customer_id] } })).status, 201);
+  assert.ok((await deliveries(date)).some((x) => x.customer_id === a.customer_id && x.lat === -23.7), 'próxima entrega usa o local novo');
+
+  assert.strictEqual((await put({ reference: '', phone: '' })).status, 200);
+  c = await get();
+  assert.deepStrictEqual([c.reference, c.phone, c.lat], [null, null, -23.7], 'dá para limpar sem perder o local');
+
+  assert.strictEqual((await put({ phone: '11 95555-0002' })).status, 409, 'telefone de outro cliente');
+  for (const bad of [{ name: ' ' }, { phone: '123' }, { lat: 95, lng: 0 }, { lat: null, lng: null }, { lat: -23 }]) {
+    assert.strictEqual((await put(bad)).status, 400, JSON.stringify(bad));
+  }
+  assert.strictEqual((await call('/api/customers/999999', { method: 'PUT', body: { name: 'X' } })).status, 404);
+  assert.strictEqual((await put({ name: 'X' }, anon)).status, 401);
+  const mine = cookie;
+  cookie = '';
+  await call('/api/auth/register', { method: 'POST', body: { org_name: 'Vizinha', user_name: 'V', email: 'v@vizinha.com', password: '12345678' } });
+  assert.strictEqual((await put({ name: 'X' })).status, 404, 'outra empresa não edita');
+  cookie = mine;
+  assert.strictEqual((await get()).name, 'Editada');
+});
+
 test('atravessar a pé: configuração da empresa chega à rota e ao link do entregador', async () => {
   const date = '2026-11-28';
   const mine = cookie;

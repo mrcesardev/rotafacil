@@ -15,6 +15,7 @@ A `1.0.0` marca o lançamento com cobrança real.
 ## [Não lançado]
 
 ### Adicionado
+- Editar cliente na tela Clientes: nome, WhatsApp, local no mapa e referência. O local novo vale para as próximas entregas.
 - Página pública de cadastro de clientes de cada empresa, em `/<slug>/cadastro`: nome, WhatsApp, localização e aceite (LGPD).
   - O endereço é criado a partir do nome da empresa; o dono pode mudar ou desligar a página em Configurações.
   - Em Clientes: link para copiar ou enviar pelo WhatsApp.

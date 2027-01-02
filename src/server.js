@@ -543,6 +543,50 @@ function createApp({ db }) {
     res.json(await D.searchCustomers(db, req.org.id, req.query.q, limit));
   }));
 
+  // corrige nome, telefone e local salvo. Entregas já lançadas ficam no local em que
+  // estão: cada uma tem o próprio pino (e pode já estar numa rota).
+  app.put('/api/customers/:id', requireAuth, requireActive, wrap(async (req, res) => {
+    const b = req.body || {};
+    const id = Number(req.params.id) || 0;
+    const hasPlace = b.lat !== undefined || b.lng !== undefined;
+    const lat = Number(b.lat);
+    const lng = Number(b.lng);
+    if (hasPlace && (b.lat == null || b.lng == null || !validCoord(lat, lng))) throw new HttpError(400, 'Localização inválida.');
+    const name = clean(b.name, 120);
+    if (b.name !== undefined && !name) throw new HttpError(400, 'Informe o nome.');
+    const phone = clean(b.phone, 30);
+    const digits = D.phoneDigits(phone);
+    try {
+      await db.tx(async (q) => {
+        const c = await q.one('SELECT * FROM customers WHERE id = $1 AND org_id = $2 AND anonymized_at IS NULL FOR UPDATE', [id, req.org.id]);
+        if (!c) throw new HttpError(404, 'Cliente não encontrado.');
+        const phoneChanged = b.phone !== undefined && phone !== c.phone;
+        if (phoneChanged && phone && (!digits || digits.length > 15)) throw new HttpError(400, 'Telefone inválido: informe com DDD.');
+        await q.query('UPDATE customers SET name = $2, phone = $3, phone_digits = $4 WHERE id = $1',
+          [id, name ?? c.name, phoneChanged ? phone : c.phone, phoneChanged ? digits : c.phone_digits]);
+
+        const place = await D.lastPlace(q, id);
+        const moved = hasPlace && (!place || place.lat !== lat || place.lng !== lng);
+        if (moved) await D.savePlace(q, req.org.id, id, { lat, lng, address: 'Ajustado no mapa', reference: place?.reference, verifiedBy: 'operador' });
+        const referenceChanged = b.reference !== undefined && clean(b.reference, 300) !== (place?.reference ?? null);
+        if (referenceChanged) {
+          const current = moved ? await D.lastPlace(q, id) : place;
+          if (!current) throw new HttpError(400, 'Marque o local no mapa para salvar a referência.');
+          await q.query('UPDATE customer_places SET reference = $2 WHERE id = $1', [current.id, clean(b.reference, 300)]);
+        }
+        // só o que mudou, sem dados pessoais
+        await ev(req, q, {
+          type: 'customer.edited',
+          data: { customer_id: id, name: name != null && name !== c.name, phone: phoneChanged, place: moved, reference: referenceChanged },
+        });
+      });
+    } catch (e) {
+      if (e.constraint === 'customers_phone_key') throw new HttpError(409, 'Esse telefone já é de outro cliente.');
+      throw e;
+    }
+    res.json({ ok: true });
+  }));
+
   app.delete('/api/customers/:id', requireAuth, auth.requireOwner, wrap(async (req, res) => {
     const ok = await db.tx(async (q) => {
       const done = await D.anonymizeCustomer(q, req.org.id, Number(req.params.id) || 0);

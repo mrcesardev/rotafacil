@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#0f7b5f">
   <title>Clientes · RotaFácil</title>
   <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -34,6 +35,34 @@
       </div>
     </main>
   </div>
+  <dialog class="modal wide" id="editModal">
+    <form id="editForm" novalidate>
+      <div class="modal-head"><h2>Editar cliente</h2>
+        <button type="button" class="icon ghost" data-close aria-label="Fechar"><i data-icon="x"></i></button></div>
+      <div class="modal-body">
+        <div class="row">
+          <div><label for="editName" style="margin-top:0">Nome</label><input id="editName" maxlength="120" autocomplete="off"></div>
+          <div><label for="editPhone" style="margin-top:0">WhatsApp com DDD</label><input id="editPhone" type="tel" maxlength="30" autocomplete="off"></div>
+        </div>
+        <label for="editInput">Local da entrega</label>
+        <div class="row">
+          <input id="editInput" placeholder="Link, coordenadas ou endereço" autocomplete="off">
+          <button type="button" class="shrink" id="editFind">Localizar</button>
+        </div>
+        <div id="editMap" class="settings-map"></div>
+        <p class="muted" id="editHint" style="margin:.3rem 0 0"></p>
+        <label for="editRef">Referência para o entregador</label>
+        <textarea id="editRef" maxlength="300" rows="2"></textarea>
+        <p class="muted" style="margin:.6rem 0 0">O local novo vale para as próximas entregas. As que já foram lançadas continuam onde estão; para mudar uma delas, edite a entrega.</p>
+        <p id="editError" class="warn hidden" role="alert"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" data-close>Cancelar</button>
+        <button type="submit" class="primary" id="editSave">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="/vendor/leaflet/leaflet.js"></script>
   <script src="/common.js"></script>
   <script src="/shell.js"></script>
   <script src="/customers-page.js"></script>
