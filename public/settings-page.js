@@ -4,11 +4,16 @@ let me;
 let map;
 let depot;
 
+const previewSlug = () => { $('slugPreview').textContent = `${location.host}/${$('slug').value.trim().toLowerCase() || '…'}/cadastro`; };
+
 function fill() {
   $('startTime').value = me.start_time;
   $('serviceMin').value = me.service_minutes;
   $('returnStart').checked = me.return_to_start;
   $('crossOnFoot').checked = me.cross_on_foot;
+  $('signupEnabled').checked = me.signup_enabled;
+  $('slug').value = me.slug;
+  previewSlug();
   $('timezone').value = me.timezone;
   $('retention').value = me.retention_days;
   $('waId').value = me.whatsapp_phone_number_id || '';
@@ -33,6 +38,8 @@ async function save(extra = {}) {
       service_minutes: $('serviceMin').value,
       return_to_start: $('returnStart').checked,
       cross_on_foot: $('crossOnFoot').checked,
+      signup_enabled: $('signupEnabled').checked,
+      slug: $('slug').value,
       timezone: $('timezone').value,
       retention_days: $('retention').value,
       whatsapp_phone_number_id: $('waId').value,
@@ -43,7 +50,11 @@ async function save(extra = {}) {
   fill();
 }
 
+$('slug').addEventListener('input', previewSlug);
+
 $('saveSettings').addEventListener('click', async () => {
+  if ($('slug').value.trim().toLowerCase() !== me.slug
+    && !(await confirmDialog('Mudar o endereço do cadastro?', 'Os links que você já enviou aos clientes param de funcionar.', 'Mudar endereço'))) return;
   const done = busy($('saveSettings'), 'Salvando…');
   try { await save(); toast('Configurações salvas.', 'success'); } catch (e) { toast(e.message, 'error'); } finally { done(); }
 });

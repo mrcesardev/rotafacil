@@ -53,6 +53,14 @@
               <option value="America/Noronha">Fernando de Noronha</option>
             </select>
           </section>
+          <section class="panel" id="signup">
+            <div class="panel-head"><h2>Cadastro de clientes</h2></div>
+            <p class="panel-sub">Página da sua empresa onde o cliente informa nome, WhatsApp e localização.</p>
+            <label class="check"><input type="checkbox" id="signupEnabled"> Página de cadastro ligada</label>
+            <label for="slug">Endereço da página</label>
+            <input id="slug" maxlength="50" autocapitalize="none" spellcheck="false" placeholder="minha-loja">
+            <p class="muted" style="margin:.4rem 0 0"><span id="slugPreview"></span><br>Ao mudar o endereço, os links já enviados param de funcionar.</p>
+          </section>
           <section class="panel">
             <div class="panel-head"><h2>Privacidade (LGPD)</h2></div>
             <label for="retention" style="margin-top:0">Guardar dados pessoais por (dias)</label>

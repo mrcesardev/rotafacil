@@ -49,6 +49,7 @@ const config = {
     // páginas com endereço próprio (as mesmas rotas do src/server.js)
     { src: '^/e/[^/]+/?$', dest: '/driver.html' },
     { src: '^/r/[^/]+/?$', dest: '/recipient.html' },
+    { src: '^/[^/]+/cadastro/?$', dest: '/signup.html' },
     { src: '^/relatorios/?$', dest: '/reports.html' },
     { src: '^/(driver|recipient|reports)$', dest: '/$1.html' },
     // páginas do painel (menu lateral)

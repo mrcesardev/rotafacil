@@ -129,6 +129,7 @@ async function buildBackup(db, user, wipeOrg) {
     posicoes_entregadores: await rowsOf(db, 'driver_positions t WHERE t.org_id = $1', o),
     clientes: await rowsOf(db, 'customers t WHERE t.org_id = $1', o),
     locais_clientes: await rowsOf(db, 'customer_places t WHERE t.org_id = $1', o),
+    pedidos_cadastro: await rowsOf(db, 'customer_signups t WHERE t.org_id = $1', o),
     entregas: await rowsOf(db, 'deliveries t WHERE t.org_id = $1', o),
     rotas: await rowsOf(db, 'routes t WHERE t.org_id = $1', o),
     planos_rota: await rowsOf(db, 'route_plans t WHERE t.route_id IN (SELECT id FROM routes WHERE org_id = $1)', o),
@@ -212,7 +213,7 @@ async function deleteUser(db, userId, { actor } = {}) {
     if (wipeOrg) {
       const org = user.org_id;
       // ordem respeita as chaves: entregas antes de clientes (RESTRICT), rotas antes de entregadores
-      for (const t of ['events', 'usage_events', 'feedback', 'app_error_orgs', 'deliveries', 'routes', 'driver_positions', 'drivers', 'customer_places', 'customers']) {
+      for (const t of ['events', 'usage_events', 'feedback', 'app_error_orgs', 'deliveries', 'routes', 'driver_positions', 'drivers', 'customer_signups', 'customer_places', 'customers']) {
         await q.query(`DELETE FROM ${t} WHERE org_id = $1`, [org]);
       }
       await q.query('UPDATE app_errors SET last_org_id = NULL WHERE last_org_id = $1', [org]);

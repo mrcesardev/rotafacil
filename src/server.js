@@ -8,6 +8,7 @@ const auth = require('./auth');
 const { resolveLocation, splitBulk, parseQuantity, MAX_QUANTITY } = require('./location');
 const { planDriverRoute, PlanError } = require('./planning');
 const recipient = require('./recipient');
+const signup = require('./signup');
 const telemetry = require('./telemetry');
 const admin = require('./admin');
 const billing = require('./billing');
@@ -110,6 +111,7 @@ function createApp({ db }) {
   // entregador e do cliente), a limpeza (excluir/arquivar) e a própria cobrança.
   // test/billing-gate.test.js percorre todas as rotas de escrita e cobra esta regra.
   const requireActive = billing.requireActive;
+  signup.register(app, db, { wrap, requireAuth, requireActive });
   // editar entrega: mudar só o status ou a observação continua liberado
   const CLOSE_OUT_FIELDS = new Set(['status', 'notes']);
   const requireActiveToEdit = (req, res, next) => (
@@ -175,6 +177,7 @@ function createApp({ db }) {
     start_time: String(o.start_time).slice(0, 5), service_minutes: o.service_minutes,
     return_to_start: o.return_to_start, cross_on_foot: o.cross_on_foot, retention_days: o.retention_days,
     whatsapp_phone_number_id: o.whatsapp_phone_number_id,
+    slug: o.slug, signup_enabled: o.signup_enabled,
   });
 
   app.get('/api/me', requireAuth, (req, res) => res.json({ ...publicOrg(req.org), user: { ...req.user, is_admin: admin.isAdmin(req.user) }, billing: billing.billingState(req.org) }));
@@ -211,19 +214,26 @@ function createApp({ db }) {
     if (!D.isValidTimeZone(tz)) throw new HttpError(400, 'Fuso horário inválido.');
     const service = b.service_minutes === undefined ? o.service_minutes : Math.max(0, Math.min(120, parseInt(b.service_minutes, 10) || 0));
     const retention = b.retention_days === undefined ? o.retention_days : parseInt(b.retention_days, 10);
+    const slug = b.slug === undefined ? o.slug : String(b.slug || '').trim().toLowerCase();
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug.length < 3 || slug.length > 50) {
+      throw new HttpError(400, 'Endereço do cadastro: de 3 a 50 letras sem acento, números e hífens (ex.: minha-loja).');
+    }
     if (!(retention >= 30 && retention <= 3650)) throw new HttpError(400, 'Retenção deve ficar entre 30 e 3650 dias.');
     try {
       await db.query(
         `UPDATE organizations SET name = $2, depot_address = $3, depot_lat = $4, depot_lng = $5, start_time = $6,
          service_minutes = $7, return_to_start = $8, whatsapp_phone_number_id = $9, timezone = $10, retention_days = $11,
-         cross_on_foot = $12
+         cross_on_foot = $12, slug = $13, signup_enabled = $14
          WHERE id = $1`,
         [o.id, clean(b.name, 120) || o.name, b.depot_address === undefined ? o.depot_address : clean(b.depot_address), lat, lng, start,
           service, b.return_to_start === undefined ? o.return_to_start : !!b.return_to_start,
           b.whatsapp_phone_number_id === undefined ? o.whatsapp_phone_number_id : clean(b.whatsapp_phone_number_id, 40), tz, retention,
-          b.cross_on_foot === undefined ? o.cross_on_foot : !!b.cross_on_foot],
+          b.cross_on_foot === undefined ? o.cross_on_foot : !!b.cross_on_foot, slug,
+          b.signup_enabled === undefined ? o.signup_enabled : !!b.signup_enabled],
       );
     } catch (e) {
+      if (e.constraint === 'organizations_slug_key') throw new HttpError(409, 'Esse endereço de cadastro já é de outra empresa. Escolha outro.');
+      if (e.constraint === 'organizations_slug_format') throw new HttpError(400, 'Esse endereço de cadastro é reservado. Escolha outro.');
       if (e.code === '23505') throw new HttpError(409, 'Esse número do WhatsApp já está ligado a outra conta.');
       throw e;
     }
@@ -533,6 +543,50 @@ function createApp({ db }) {
     res.json(await D.searchCustomers(db, req.org.id, req.query.q, limit));
   }));
 
+  // corrige nome, telefone e local salvo. Entregas já lançadas ficam no local em que
+  // estão: cada uma tem o próprio pino (e pode já estar numa rota).
+  app.put('/api/customers/:id', requireAuth, requireActive, wrap(async (req, res) => {
+    const b = req.body || {};
+    const id = Number(req.params.id) || 0;
+    const hasPlace = b.lat !== undefined || b.lng !== undefined;
+    const lat = Number(b.lat);
+    const lng = Number(b.lng);
+    if (hasPlace && (b.lat == null || b.lng == null || !validCoord(lat, lng))) throw new HttpError(400, 'Localização inválida.');
+    const name = clean(b.name, 120);
+    if (b.name !== undefined && !name) throw new HttpError(400, 'Informe o nome.');
+    const phone = clean(b.phone, 30);
+    const digits = D.phoneDigits(phone);
+    try {
+      await db.tx(async (q) => {
+        const c = await q.one('SELECT * FROM customers WHERE id = $1 AND org_id = $2 AND anonymized_at IS NULL FOR UPDATE', [id, req.org.id]);
+        if (!c) throw new HttpError(404, 'Cliente não encontrado.');
+        const phoneChanged = b.phone !== undefined && phone !== c.phone;
+        if (phoneChanged && phone && (!digits || digits.length > 15)) throw new HttpError(400, 'Telefone inválido: informe com DDD.');
+        await q.query('UPDATE customers SET name = $2, phone = $3, phone_digits = $4 WHERE id = $1',
+          [id, name ?? c.name, phoneChanged ? phone : c.phone, phoneChanged ? digits : c.phone_digits]);
+
+        const place = await D.lastPlace(q, id);
+        const moved = hasPlace && (!place || place.lat !== lat || place.lng !== lng);
+        if (moved) await D.savePlace(q, req.org.id, id, { lat, lng, address: 'Ajustado no mapa', reference: place?.reference, verifiedBy: 'operador' });
+        const referenceChanged = b.reference !== undefined && clean(b.reference, 300) !== (place?.reference ?? null);
+        if (referenceChanged) {
+          const current = moved ? await D.lastPlace(q, id) : place;
+          if (!current) throw new HttpError(400, 'Marque o local no mapa para salvar a referência.');
+          await q.query('UPDATE customer_places SET reference = $2 WHERE id = $1', [current.id, clean(b.reference, 300)]);
+        }
+        // só o que mudou, sem dados pessoais
+        await ev(req, q, {
+          type: 'customer.edited',
+          data: { customer_id: id, name: name != null && name !== c.name, phone: phoneChanged, place: moved, reference: referenceChanged },
+        });
+      });
+    } catch (e) {
+      if (e.constraint === 'customers_phone_key') throw new HttpError(409, 'Esse telefone já é de outro cliente.');
+      throw e;
+    }
+    res.json({ ok: true });
+  }));
+
   app.delete('/api/customers/:id', requireAuth, auth.requireOwner, wrap(async (req, res) => {
     const ok = await db.tx(async (q) => {
       const done = await D.anonymizeCustomer(q, req.org.id, Number(req.params.id) || 0);
@@ -731,6 +785,7 @@ function createApp({ db }) {
   app.use('/vendor/leaflet', express.static(path.dirname(require.resolve('leaflet/dist/leaflet.js')), { maxAge: '7d' }));
   app.get('/e/:token', (req, res) => res.sendFile(path.join(pub, 'driver.html')));
   app.get('/r/:token', (req, res) => res.sendFile(path.join(pub, 'recipient.html')));
+  app.get('/:slug/cadastro', (req, res) => res.sendFile(path.join(pub, 'signup.html')));
   app.get('/relatorios', (req, res) => res.sendFile(path.join(pub, 'reports.html')));
 
   app.use((err, req, res, _next) => {
